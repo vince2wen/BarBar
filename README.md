@@ -1,5 +1,7 @@
 # BarBar
 
+English | [简体中文](README.zh-CN.md)
+
 A native, lightweight macOS top-edge window & Chrome multi-profile switcher built in pure Objective-C and AppKit.
 
 **[Live Landing Page](https://vince2wen.github.io/BarBar/)** · **[Download Latest DMG](https://github.com/vince2wen/BarBar/releases/latest/download/BarBar.dmg)**
@@ -17,6 +19,7 @@ When juggling multiple Chrome profiles (Work, Personal, Research) alongside IDEs
 - **Dual views**: switch between a compact **List** and **Horizontal Cards** with live `ScreenCaptureKit` window previews.
 - **Three native themes × Light & Dark**: *Native Glass* (default), *Notch Ink*, and *Warm Paper & Zinc*, following macOS appearance automatically.
 - **Ultra-lightweight**: pure Objective-C, ~15 MB memory footprint, zero memory leaks, zero idle background polling.
+- **Thoughtful macOS UX**: automatically shows the Permission Guide on first launch when Accessibility is not yet granted, and re-opens the switcher panel when you double-click `BarBar.app` again.
 - **Highly configurable**: multi-display selection, independent S/M/L/Custom panel sizing, 4 millisecond timing controls, custom typography scale, and built-in **简体中文 / English** switching.
 
 ---
