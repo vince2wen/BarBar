@@ -247,6 +247,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _panel.opaque = NO;
     _panel.backgroundColor = NSColor.clearColor;
     _panel.hasShadow = YES;
+    _panel.animationBehavior = NSWindowAnimationBehaviorNone;
 
     _body = [NSVisualEffectView new];
     _body.material = NSVisualEffectMaterialPopover;
@@ -359,6 +360,35 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
     NSTimer *timer = [NSTimer timerWithTimeInterval:0.05 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
     [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+
+    if (!AXIsProcessTrusted()) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (!AXIsProcessTrusted()) {
+                [BBPermissionGuide.sharedGuide showWithFocus:BBPermissionFocusAccessibility autoOpenSettings:NO];
+            }
+        });
+    }
+}
+
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
+    (void)sender;
+    (void)flag;
+    if (_inModal || _menuOpen) return NO;
+    NSPoint p = NSEvent.mouseLocation;
+    NSScreen *target = nil;
+    for (NSScreen *s in NSScreen.screens) {
+        if (NSPointInRect(p, s.frame) && [BBSettingsStore.sharedStore isScreenEnabled:s]) {
+            target = s;
+            break;
+        }
+    }
+    if (!target) target = [self fallbackScreenForMenu];
+    if (target) {
+        _suppress = NO;
+        [self show:target managing:NO animated:YES];
+        _outside = now() + 2.0;
+    }
+    return NO;
 }
 
 - (void)applyPanelTheme:(BBThemePalette *)palette {
@@ -904,7 +934,6 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _prefetchedMessage = nil;
     _toastUntil = 0;
     _toast.hidden = YES;
-    _panel.alphaValue = 1.0;
     [_panel orderOut:nil];
     // Release mounted row views & preview textures immediately while hidden.
     for (NSView *v in _rows.subviews.copy) [v removeFromSuperview];
@@ -1034,7 +1063,12 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
             if (!_managing) [self renderCards:_cards ?: @[] message:_empty.stringValue];
         }
 
-        BOOL inside = (hot == _screen) || NSPointInRect(p, NSInsetRect(_targetFrame, -6, -6));
+        CGFloat topBand = MAX(18.0, MAX(_screen.safeAreaInsets.top, NSStatusBar.systemStatusBar.thickness));
+        NSRect panelKeepZone = NSMakeRect(NSMinX(_targetFrame) - 6.0,
+                                          NSMinY(_targetFrame) - 6.0,
+                                          NSWidth(_targetFrame) + 12.0,
+                                          NSHeight(_targetFrame) + topBand + 12.0);
+        BOOL inside = (hot == _screen) || NSPointInRect(p, panelKeepZone);
         if (inside) {
             if (_collapsing) [self cancelCollapseAndRestore];
             _outside = 0;
