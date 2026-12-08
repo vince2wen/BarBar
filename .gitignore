@@ -1,0 +1,7 @@
+/dist/
+/.build/
+/reference_proj/
+/.scratch/
+/.codex/
+CONTEXT.md
+.DS_Store

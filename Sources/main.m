@@ -1,0 +1,1593 @@
+#import "AppStore.h"
+#import "ChromeWindows.h"
+#import "PermissionGuide.h"
+#import "SettingsStore.h"
+#import "WindowPreview.h"
+#import <QuartzCore/QuartzCore.h>
+
+@interface BBPanel : NSPanel @end
+@implementation BBPanel
+- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)canBecomeMainWindow { return NO; }
+@end
+
+@interface BBActionButton : NSButton @end
+@implementation BBActionButton
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { (void)event; return YES; }
+@end
+
+@interface FlippedRows : NSView @end
+@implementation FlippedRows
+- (BOOL)isFlipped { return YES; }
+@end
+
+@interface BBHotZone : NSObject
+@property(nonatomic, weak) NSScreen *screen;
+@property(nonatomic, assign) NSRect rect;
+@end
+
+@implementation BBHotZone
+@end
+
+@interface BBInteractiveRow : NSView
+@property(nonatomic, strong) BBCard *card;
+@property(nonatomic, strong) BBManageItem *manageItem;
+@property(nonatomic, strong) BBThemePalette *palette;
+@property(nonatomic, assign) BOOL activeStyle;
+@property(nonatomic, assign) BOOL hovered;
+@property(nonatomic, weak) id clickTarget;
+@property(nonatomic, assign) SEL clickAction;
+@end
+
+@implementation BBInteractiveRow {
+    NSTrackingArea *_tracking;
+    BOOL _pressed;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.wantsLayer = YES;
+    self.layer.cornerRadius = 10;
+    [self updateAppearance];
+    return self;
+}
+
+- (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { (void)event; return YES; }
+
+- (NSView *)hitTest:(NSPoint)point {
+    NSPoint local = [self convertPoint:point fromView:self.superview];
+    return NSPointInRect(local, self.bounds) ? self : nil;
+}
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_tracking) [self removeTrackingArea:_tracking];
+    _tracking = [[NSTrackingArea alloc] initWithRect:self.bounds
+                                             options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                               owner:self
+                                            userInfo:nil];
+    [self addTrackingArea:_tracking];
+}
+
+- (void)updateAppearance {
+    BBThemePalette *p = _palette ?: [BBSettingsStore.sharedStore resolvedPalette];
+    if (_pressed) {
+        self.layer.backgroundColor = p.cardPressedBackground.CGColor;
+    } else if (_hovered) {
+        self.layer.backgroundColor = p.cardHoverBackground.CGColor;
+    } else if (_activeStyle) {
+        self.layer.backgroundColor = p.activeCardBackground.CGColor;
+    } else {
+        self.layer.backgroundColor = p.cardBackground.CGColor;
+    }
+    if (_activeStyle) {
+        self.layer.borderWidth = 1.0;
+        self.layer.borderColor = p.activeCardBorder.CGColor;
+    } else {
+        self.layer.borderWidth = 0.75;
+        self.layer.borderColor = p.cardBorder.CGColor;
+    }
+}
+
+- (void)setPalette:(BBThemePalette *)palette {
+    _palette = palette;
+    [self updateAppearance];
+}
+
+- (void)setActiveStyle:(BOOL)activeStyle {
+    _activeStyle = activeStyle;
+    [self updateAppearance];
+}
+
+- (void)mouseEntered:(NSEvent *)event { (void)event; _hovered = YES; [self updateAppearance]; }
+- (void)mouseExited:(NSEvent *)event { (void)event; _hovered = NO; _pressed = NO; [self updateAppearance]; }
+
+- (void)mouseDown:(NSEvent *)event {
+    (void)event;
+    _pressed = YES;
+    [self updateAppearance];
+}
+
+- (void)mouseUp:(NSEvent *)event {
+    BOOL wasPressed = _pressed;
+    _pressed = NO;
+    [self updateAppearance];
+    if (!wasPressed) return;
+    NSPoint loc = [self convertPoint:event.locationInWindow fromView:nil];
+    if (NSPointInRect(loc, self.bounds) && _clickTarget && _clickAction) {
+        #pragma clang diagnostic push
+        #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        [_clickTarget performSelector:_clickAction withObject:self];
+        #pragma clang diagnostic pop
+    }
+}
+
+@end
+
+static NSImage *roundedMaskImage(CGFloat radius) {
+    CGFloat side = radius * 2.0 + 4.0;
+    NSImage *img = [NSImage imageWithSize:NSMakeSize(side, side) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        [NSColor.blackColor setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius] fill];
+        return YES;
+    }];
+    img.capInsets = NSEdgeInsetsMake(radius, radius, radius, radius);
+    img.resizingMode = NSImageResizingModeStretch;
+    return img;
+}
+
+static void stylePillButton(NSButton *btn, NSString *title, NSColor *bgColor, NSColor *textColor) {
+    NSMutableParagraphStyle *para = [NSMutableParagraphStyle new];
+    para.alignment = NSTextAlignmentCenter;
+    btn.image = nil;
+    btn.attributedTitle = [[NSAttributedString alloc] initWithString:title ?: @"" attributes:@{
+        NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName: textColor ?: NSColor.whiteColor,
+        NSParagraphStyleAttributeName: para
+    }];
+    btn.layer.backgroundColor = bgColor.CGColor;
+}
+
+static void styleIconPillButton(NSButton *btn, NSString *symbolName, NSString *tooltip, NSColor *bgColor, NSColor *tintColor) {
+    btn.attributedTitle = [[NSAttributedString alloc] initWithString:@""];
+    NSImage *img = [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:tooltip];
+    NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:12 weight:NSFontWeightMedium];
+    btn.image = [img imageWithSymbolConfiguration:cfg];
+    btn.imagePosition = NSImageOnly;
+    btn.contentTintColor = tintColor ?: NSColor.whiteColor;
+    btn.toolTip = tooltip;
+    btn.layer.backgroundColor = bgColor.CGColor;
+}
+
+static NSTextField *makeLabel(NSString *text, CGFloat size, NSFontWeight weight, NSColor *color) {
+    NSTextField *label = [NSTextField labelWithString:text ?: @""];
+    label.font = [NSFont systemFontOfSize:size weight:weight];
+    label.textColor = color;
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
+    label.maximumNumberOfLines = 1;
+    label.cell.truncatesLastVisibleLine = YES;
+    label.editable = NO;
+    label.selectable = NO;
+    label.bordered = NO;
+    label.drawsBackground = NO;
+    return label;
+}
+
+@interface App : NSObject <NSApplicationDelegate, NSMenuDelegate> @end
+@implementation App {
+    BBPanel *_panel;
+    NSStatusItem *_status;
+    NSMenu *_statusMenu;
+    NSVisualEffectView *_body;
+    NSView *_tintView;
+    NSScrollView *_scroll;
+    FlippedRows *_rows;
+    NSTextField *_heading;
+    NSTextField *_empty;
+    NSTextField *_toast;
+    NSView *_scBanner;
+    NSTextField *_scBannerLabel;
+    BBActionButton *_scBannerBtn;
+    BBActionButton *_modeBtn;
+    BBActionButton *_manageBtn;
+    BBActionButton *_permissionBtn;
+
+    NSScreen *_screen;
+    NSScreen *_hotPendingScreen;
+    NSArray<BBHotZone *> *_hotZones;
+    NSTimer *_idleCleanupTimer;
+    NSTimeInterval _hotEnteredAt;
+    NSArray<BBCard *> *_cards;
+    NSArray<BBCard *> *_prefetchedCards;
+    NSString *_prefetchedMessage;
+    NSTimeInterval _prefetchedAt;
+    NSArray<BBManageItem *> *_manageItems;
+    NSTimeInterval _outside;
+    NSTimeInterval _refresh;
+    NSTimeInterval _toastUntil;
+    BOOL _busy;
+    BOOL _prefetching;
+    BOOL _animatingRemoval;
+    BOOL _suppress;
+    BOOL _managing;
+    BOOL _expanding;
+    BOOL _collapsing;
+    BOOL _menuOpen;
+    BOOL _inModal;
+    NSUInteger _generation;
+    NSUInteger _prefetchGen;
+    NSUInteger _animGeneration;
+    NSRect _targetFrame;
+}
+
+static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime; }
+
+- (void)applicationDidFinishLaunching:(NSNotification *)n {
+    (void)n;
+    _status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    _status.button.image = [NSImage imageWithSystemSymbolName:@"rectangle.stack" accessibilityDescription:@"BarBar"];
+    _status.button.toolTip = BBStr(@"BarBar · 悬停在屏幕顶部中央快速切换窗口", @"BarBar · Hover at top center to switch windows");
+
+    _statusMenu = [NSMenu new];
+    _statusMenu.delegate = self;
+    _status.menu = _statusMenu;
+
+    _panel = [[BBPanel alloc] initWithContentRect:NSMakeRect(0, 0, 360, 110)
+                                        styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                                          backing:NSBackingStoreBuffered
+                                            defer:NO];
+    _panel.title = @"BarBar";
+    _panel.level = NSStatusWindowLevel + 1;
+    _panel.hidesOnDeactivate = NO;
+    _panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
+                                NSWindowCollectionBehaviorFullScreenAuxiliary |
+                                NSWindowCollectionBehaviorIgnoresCycle;
+    _panel.opaque = NO;
+    _panel.backgroundColor = NSColor.clearColor;
+    _panel.hasShadow = YES;
+
+    _body = [NSVisualEffectView new];
+    _body.material = NSVisualEffectMaterialPopover;
+    _body.state = NSVisualEffectStateActive;
+    _body.maskImage = roundedMaskImage(16.0);
+    _body.wantsLayer = YES;
+    _body.layer.cornerRadius = 16.0;
+    _body.layer.masksToBounds = YES;
+    _body.layer.borderWidth = 1.0;
+    _panel.contentView = _body;
+
+    _tintView = [[NSView alloc] initWithFrame:_body.bounds];
+    _tintView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    _tintView.wantsLayer = YES;
+    [_body addSubview:_tintView];
+
+    BBThemePalette *initPalette = [BBSettingsStore.sharedStore resolvedPalette];
+
+    _heading = makeLabel(@"BarBar", 14, NSFontWeightSemibold, initPalette.headingText);
+    [_body addSubview:_heading];
+
+    _modeBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
+    _modeBtn.bordered = NO;
+    _modeBtn.wantsLayer = YES;
+    _modeBtn.layer.cornerRadius = 7;
+    _modeBtn.target = self;
+    _modeBtn.action = @selector(toggleDisplayMode:);
+    [_body addSubview:_modeBtn];
+
+    _manageBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
+    _manageBtn.bordered = NO;
+    _manageBtn.wantsLayer = YES;
+    _manageBtn.layer.cornerRadius = 7;
+    stylePillButton(_manageBtn, @"管理 App", initPalette.pillBackground, initPalette.pillText);
+    _manageBtn.target = self;
+    _manageBtn.action = @selector(toggleManageMode:);
+    [_body addSubview:_manageBtn];
+
+    // Screen Recording inline banner (shown in Grid mode when permission not yet granted)
+    _scBanner = [[NSView alloc] initWithFrame:NSZeroRect];
+    _scBanner.wantsLayer = YES;
+    _scBanner.layer.cornerRadius = 8;
+    _scBanner.layer.borderWidth = 1;
+    _scBanner.hidden = YES;
+    _scBannerLabel = makeLabel(BBStr(@"开启「屏幕录制」权限即可显示真实窗口画面", @"Enable Screen Recording for live window previews"),
+                               11.5, NSFontWeightMedium, initPalette.bannerText);
+    [_scBanner addSubview:_scBannerLabel];
+    _scBannerBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
+    _scBannerBtn.bordered = NO;
+    _scBannerBtn.wantsLayer = YES;
+    _scBannerBtn.layer.cornerRadius = 6;
+    stylePillButton(_scBannerBtn, BBStr(@"去授权…", @"Enable…"), initPalette.doneButtonBackground, initPalette.doneButtonText);
+    _scBannerBtn.target = self;
+    _scBannerBtn.action = @selector(openScreenRecordingGuide:);
+    [_scBanner addSubview:_scBannerBtn];
+    [_body addSubview:_scBanner];
+
+    _empty = [NSTextField wrappingLabelWithString:BBStr(@"正在读取窗口…", @"Loading windows…")];
+    _empty.font = [NSFont systemFontOfSize:12];
+    _empty.textColor = initPalette.secondaryText;
+    [_body addSubview:_empty];
+
+    _toast = makeLabel(@"", 11.5, NSFontWeightMedium, initPalette.toastText);
+    _toast.hidden = YES;
+    [_body addSubview:_toast];
+
+    _permissionBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
+    _permissionBtn.bordered = NO;
+    _permissionBtn.wantsLayer = YES;
+    _permissionBtn.layer.cornerRadius = 8;
+    stylePillButton(_permissionBtn, BBStr(@"打开权限引导（支持拖入设置）…", @"Open Permission Guide…"), initPalette.doneButtonBackground, initPalette.doneButtonText);
+    _permissionBtn.target = self;
+    _permissionBtn.action = @selector(openAccessibilityGuide:);
+    [_body addSubview:_permissionBtn];
+
+    [self applyPanelTheme:initPalette];
+
+    _scroll = [NSScrollView new];
+    _scroll.drawsBackground = NO;
+    _scroll.hasVerticalScroller = YES;
+    _scroll.autohidesScrollers = YES;
+    _rows = [FlippedRows new];
+    _scroll.documentView = _rows;
+    [_body addSubview:_scroll];
+
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
+                                                       selector:@selector(workspaceAppActivated:)
+                                                           name:NSWorkspaceDidActivateApplicationNotification
+                                                         object:nil];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
+                                                       selector:@selector(workspaceAppTerminated:)
+                                                           name:NSWorkspaceDidTerminateApplicationNotification
+                                                         object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(settingsDidChange:)
+                                               name:BBSettingsDidChangeNotification
+                                             object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(screensDidChange:)
+                                               name:NSApplicationDidChangeScreenParametersNotification
+                                             object:nil];
+    [NSDistributedNotificationCenter.defaultCenter addObserver:self
+                                                      selector:@selector(systemAppearanceDidChange:)
+                                                          name:@"AppleInterfaceThemeChangedNotification"
+                                                        object:nil];
+    [NSApp addObserver:self forKeyPath:@"effectiveAppearance" options:0 context:NULL];
+
+    [self rebuildHotZones];
+    [self recordIfTrackedApplication:NSWorkspace.sharedWorkspace.frontmostApplication];
+
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.05 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+}
+
+- (void)applyPanelTheme:(BBThemePalette *)palette {
+    _body.material = palette.material;
+    _body.appearance = [NSAppearance appearanceNamed:(palette.isDark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)];
+    _body.layer.borderColor = palette.panelBorder.CGColor;
+    _tintView.layer.backgroundColor = palette.panelTint.CGColor;
+    _heading.textColor = palette.headingText;
+    _empty.textColor = palette.secondaryText;
+    _toast.textColor = palette.toastText;
+    _scBanner.layer.backgroundColor = palette.bannerBackground.CGColor;
+    _scBanner.layer.borderColor = palette.bannerBorder.CGColor;
+    _scBannerLabel.stringValue = BBStr(@"开启「屏幕录制」权限即可显示真实窗口画面", @"Enable Screen Recording for live window previews");
+    _scBannerLabel.textColor = palette.bannerText;
+    stylePillButton(_scBannerBtn, BBStr(@"去授权…", @"Enable…"), palette.doneButtonBackground, palette.doneButtonText);
+    stylePillButton(_permissionBtn, BBStr(@"打开权限引导（支持拖入设置）…", @"Open Permission Guide…"), palette.doneButtonBackground, palette.doneButtonText);
+    _status.button.toolTip = BBStr(@"BarBar · 悬停在屏幕顶部中央快速切换窗口", @"BarBar · Hover at top center to switch windows");
+}
+
+- (void)systemAppearanceDidChange:(NSNotification *)note {
+    (void)note;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self refreshThemeIfNeeded];
+    });
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary<NSKeyValueChangeKey,id> *)change context:(void *)context {
+    (void)object; (void)change; (void)context;
+    if ([keyPath isEqualToString:@"effectiveAppearance"]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self refreshThemeIfNeeded];
+        });
+    }
+}
+
+- (void)refreshThemeIfNeeded {
+    BBThemePalette *palette = [BBSettingsStore.sharedStore resolvedPalette];
+    [self applyPanelTheme:palette];
+    if (!_panel.visible) return;
+    if (_managing) [self renderManageView];
+    else [self renderCards:_cards ?: @[] message:_empty.stringValue];
+}
+
+- (void)rebuildHotZones {
+    BBSettingsStore *settings = BBSettingsStore.sharedStore;
+    CGFloat barThickness = NSStatusBar.systemStatusBar.thickness;
+    NSMutableArray<BBHotZone *> *zones = [NSMutableArray array];
+    for (NSScreen *s in NSScreen.screens) {
+        if (![settings isScreenEnabled:s]) continue;
+        NSRect f = s.frame;
+        CGFloat band = MAX(18, MAX(s.safeAreaInsets.top, barThickness));
+        CGFloat w = 220;
+        if (s.safeAreaInsets.top > 0) {
+            w = MAX(w, NSMinX(s.auxiliaryTopRightArea) - NSMaxX(s.auxiliaryTopLeftArea) + 32);
+        }
+        BBHotZone *z = [BBHotZone new];
+        z.screen = s;
+        z.rect = NSMakeRect(NSMidX(f) - w / 2, NSMaxY(f) - band, w, band + 1);
+        [zones addObject:z];
+    }
+    _hotZones = zones;
+}
+
+- (void)screensDidChange:(NSNotification *)note {
+    (void)note;
+    [self rebuildHotZones];
+}
+
+- (void)recordIfTrackedApplication:(NSRunningApplication *)app {
+    if (!app || app.terminated) return;
+    for (BBAppEntry *e in [BBAppStore.sharedStore entries]) {
+        if (!e.isChrome && BBEntryMatchesRunningApplication(e, app)) {
+            BBRecordActiveApplication(app);
+            return;
+        }
+    }
+}
+
+- (void)workspaceAppTerminated:(NSNotification *)note {
+    NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+    if (!app) return;
+    pid_t pid = app.processIdentifier;
+    BBRemoveTerminatedPID(pid);
+    if (_cards.count > 0) {
+        NSMutableArray<BBCard *> *kept = [NSMutableArray arrayWithCapacity:_cards.count];
+        for (BBCard *c in _cards) {
+            if (!c.app || c.app.processIdentifier != pid) [kept addObject:c];
+        }
+        _cards = kept;
+    }
+    if (_prefetchedCards.count > 0) {
+        NSMutableArray<BBCard *> *kept = [NSMutableArray arrayWithCapacity:_prefetchedCards.count];
+        for (BBCard *c in _prefetchedCards) {
+            if (!c.app || c.app.processIdentifier != pid) [kept addObject:c];
+        }
+        _prefetchedCards = kept;
+    }
+}
+
+#pragma mark - Status Bar Menu (NotchNotes Style)
+
+- (void)menuWillOpen:(NSMenu *)menu {
+    if (menu == _statusMenu) _menuOpen = YES;
+}
+
+- (void)menuDidClose:(NSMenu *)menu {
+    if (menu == _statusMenu) _menuOpen = NO;
+}
+
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    if (menu != _statusMenu) return;
+    [menu removeAllItems];
+
+    BBSettingsStore *s = BBSettingsStore.sharedStore;
+
+    NSMenuItem *showItem = [menu addItemWithTitle:BBStr(@"显示切换面板", @"Show Switcher") action:@selector(showFromMenu:) keyEquivalent:@""];
+    showItem.target = self;
+    NSMenuItem *manageItem = [menu addItemWithTitle:BBStr(@"管理 App…", @"Manage Apps…") action:@selector(openManageFromMenu:) keyEquivalent:@""];
+    manageItem.target = self;
+    NSMenuItem *permItem = [menu addItemWithTitle:BBStr(@"权限引导…", @"Permissions…") action:@selector(openPermissionGuideFromMenu:) keyEquivalent:@""];
+    permItem.target = self;
+
+    [menu addItem:NSMenuItem.separatorItem];
+
+    // 1. 展示模式
+    NSMenuItem *modeMenuItem = [menu addItemWithTitle:BBStr(@"展示模式", @"Display Mode") action:nil keyEquivalent:@""];
+    NSMenu *modeSub = [[NSMenu alloc] initWithTitle:modeMenuItem.title];
+    NSMenuItem *listMode = [modeSub addItemWithTitle:BBStr(@"列表（文字与标题）", @"List (Titles)") action:@selector(selectListMode:) keyEquivalent:@""];
+    listMode.target = self;
+    listMode.state = (s.displayMode == BBDisplayModeList) ? NSControlStateValueOn : NSControlStateValueOff;
+    NSMenuItem *gridMode = [modeSub addItemWithTitle:BBStr(@"横向卡片（画面 + 标题）", @"Horizontal Cards (Previews)") action:@selector(selectGridMode:) keyEquivalent:@""];
+    gridMode.target = self;
+    gridMode.state = (s.displayMode == BBDisplayModeGrid) ? NSControlStateValueOn : NSControlStateValueOff;
+    modeMenuItem.submenu = modeSub;
+
+    // 1b. 外观与主题
+    NSMenuItem *themeMenuItem = [menu addItemWithTitle:BBStr(@"外观与主题", @"Appearance & Theme") action:nil keyEquivalent:@""];
+    NSMenu *themeSub = [[NSMenu alloc] initWithTitle:themeMenuItem.title];
+    NSMenuItem *appHdr = [themeSub addItemWithTitle:BBStr(@"外观模式", @"Appearance") action:nil keyEquivalent:@""];
+    appHdr.enabled = NO;
+    NSArray<NSString *> *appTitles = @[
+        BBStr(@"跟随系统", @"System"),
+        BBStr(@"日间模式", @"Light"),
+        BBStr(@"夜间模式", @"Dark")
+    ];
+    for (NSInteger a = BBAppearanceModeSystem; a <= BBAppearanceModeDark; a++) {
+        NSMenuItem *ai = [themeSub addItemWithTitle:appTitles[(NSUInteger)a] action:@selector(selectAppearanceModeAction:) keyEquivalent:@""];
+        ai.target = self;
+        ai.tag = a;
+        ai.state = (s.appearanceMode == a) ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    [themeSub addItem:NSMenuItem.separatorItem];
+    NSMenuItem *styleHdr = [themeSub addItemWithTitle:BBStr(@"配色主题", @"Theme") action:nil keyEquivalent:@""];
+    styleHdr.enabled = NO;
+    NSArray<NSString *> *styleTitles = @[
+        BBStr(@"方案 A · 原生液态玻璃（默认）", @"Native Glass (Default)"),
+        BBStr(@"方案 B · 刘海一体极简", @"Notch Ink"),
+        BBStr(@"方案 C · 暖纸 & 炭黑", @"Warm Paper & Zinc")
+    ];
+    for (NSInteger st = BBThemeStyleNativeGlass; st <= BBThemeStyleWarmPaper; st++) {
+        NSMenuItem *si = [themeSub addItemWithTitle:styleTitles[(NSUInteger)st] action:@selector(selectThemeStyleAction:) keyEquivalent:@""];
+        si.target = self;
+        si.tag = st;
+        si.state = (s.themeStyle == st) ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    themeMenuItem.submenu = themeSub;
+
+    // 2. 显示屏幕（多选）
+    NSMenuItem *screenMenuItem = [menu addItemWithTitle:BBStr(@"显示屏幕", @"Displays") action:nil keyEquivalent:@""];
+    NSMenu *screenSub = [[NSMenu alloc] initWithTitle:screenMenuItem.title];
+    NSMenuItem *allDisplays = [screenSub addItemWithTitle:BBStr(@"所有屏幕（跟随鼠标）", @"All Displays (Follow Pointer)") action:@selector(selectAllDisplaysAction:) keyEquivalent:@""];
+    allDisplays.target = self;
+    allDisplays.state = s.useAllDisplays ? NSControlStateValueOn : NSControlStateValueOff;
+    [screenSub addItem:NSMenuItem.separatorItem];
+    for (BBDisplayOption *opt in BBCurrentDisplayOptions()) {
+        NSMenuItem *di = [screenSub addItemWithTitle:opt.name action:@selector(toggleDisplayAction:) keyEquivalent:@""];
+        di.target = self;
+        di.representedObject = @(opt.displayID);
+        di.state = [s isDisplayIDSelected:opt.displayID] ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    screenMenuItem.submenu = screenSub;
+
+    // 3. 窗口大小（列表与横向卡片各自独立）
+    NSMenuItem *sizeMenuItem = [menu addItemWithTitle:BBStr(@"窗口大小", @"Window Size") action:nil keyEquivalent:@""];
+    NSMenu *sizeSub = [[NSMenu alloc] initWithTitle:sizeMenuItem.title];
+    [self appendSizeSectionToMenu:sizeSub title:BBStr(@"列表模式", @"List Mode") mode:BBDisplayModeList store:s];
+    [sizeSub addItem:NSMenuItem.separatorItem];
+    [self appendSizeSectionToMenu:sizeSub title:BBStr(@"横向卡片模式", @"Horizontal Cards") mode:BBDisplayModeGrid store:s];
+    sizeMenuItem.submenu = sizeSub;
+
+    // 4. 悬停与动画时间
+    NSMenuItem *timingMenuItem = [menu addItemWithTitle:BBStr(@"悬停与动画速度", @"Hover & Animation") action:nil keyEquivalent:@""];
+    NSMenu *timingSub = [[NSMenu alloc] initWithTitle:timingMenuItem.title];
+    BBTimingPreset tp = [s currentTimingPreset];
+    NSMenuItem *tFast = [timingSub addItemWithTitle:BBStr(@"极速（触发 0ms · 展开 80ms · 收起 80ms）", @"Fast (0ms delay · 80ms in · 80ms out)") action:@selector(selectTimingPreset:) keyEquivalent:@""];
+    tFast.target = self; tFast.tag = BBTimingPresetFast; tFast.state = (tp == BBTimingPresetFast) ? NSControlStateValueOn : NSControlStateValueOff;
+    NSMenuItem *tStd = [timingSub addItemWithTitle:BBStr(@"标准（触发 60ms · 展开 140ms · 收起 140ms）", @"Standard (60ms delay · 140ms in · 140ms out)") action:@selector(selectTimingPreset:) keyEquivalent:@""];
+    tStd.target = self; tStd.tag = BBTimingPresetStandard; tStd.state = (tp == BBTimingPresetStandard) ? NSControlStateValueOn : NSControlStateValueOff;
+    NSMenuItem *tSmooth = [timingSub addItemWithTitle:BBStr(@"柔和（触发 160ms · 展开 240ms · 收起 220ms）", @"Smooth (160ms delay · 240ms in · 220ms out)") action:@selector(selectTimingPreset:) keyEquivalent:@""];
+    tSmooth.target = self; tSmooth.tag = BBTimingPresetSmooth; tSmooth.state = (tp == BBTimingPresetSmooth) ? NSControlStateValueOn : NSControlStateValueOff;
+    [timingSub addItem:NSMenuItem.separatorItem];
+    NSString *customTimingTitle = [NSString stringWithFormat:BBStr(@"自定义时间…（%ld / %ld / %ld / %ld ms）", @"Custom Timings… (%ld / %ld / %ld / %ld ms)"),
+                                   (long)s.hoverOpenDelayMs, (long)s.expandDurationMs,
+                                   (long)s.hoverCloseDelayMs, (long)s.collapseDurationMs];
+    NSMenuItem *tCustom = [timingSub addItemWithTitle:customTimingTitle action:@selector(promptCustomTimingsAction:) keyEquivalent:@""];
+    tCustom.target = self;
+    tCustom.state = (tp == BBTimingPresetCustom) ? NSControlStateValueOn : NSControlStateValueOff;
+    timingMenuItem.submenu = timingSub;
+
+    // 5. 文字大小
+    NSMenuItem *fontMenuItem = [menu addItemWithTitle:BBStr(@"文字大小", @"Font Size") action:nil keyEquivalent:@""];
+    NSMenu *fontSub = [[NSMenu alloc] initWithTitle:fontMenuItem.title];
+    NSArray<NSNumber *> *fontPresets = @[@12.0, @13.0, @15.0, @17.0];
+    NSArray<NSString *> *fontNames = @[
+        BBStr(@"小（12 pt）", @"Small (12 pt)"),
+        BBStr(@"标准（13 pt）", @"Standard (13 pt)"),
+        BBStr(@"大（15 pt）", @"Large (15 pt)"),
+        BBStr(@"特大（17 pt）", @"Extra Large (17 pt)")
+    ];
+    BOOL matchedPreset = NO;
+    for (NSUInteger i = 0; i < fontPresets.count; i++) {
+        CGFloat val = fontPresets[i].doubleValue;
+        NSMenuItem *fi = [fontSub addItemWithTitle:fontNames[i] action:@selector(selectFontSizeAction:) keyEquivalent:@""];
+        fi.target = self;
+        fi.representedObject = fontPresets[i];
+        BOOL on = fabs(s.fontSize - val) < 0.01;
+        if (on) matchedPreset = YES;
+        fi.state = on ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    [fontSub addItem:NSMenuItem.separatorItem];
+    NSString *customFontTitle = matchedPreset
+        ? BBStr(@"自定义字号…", @"Custom Font Size…")
+        : [NSString stringWithFormat:BBStr(@"自定义字号…（%.1f pt）", @"Custom Font Size… (%.1f pt)"), s.fontSize];
+    NSMenuItem *fCustom = [fontSub addItemWithTitle:customFontTitle action:@selector(promptCustomFontSizeAction:) keyEquivalent:@""];
+    fCustom.target = self;
+    fCustom.state = !matchedPreset ? NSControlStateValueOn : NSControlStateValueOff;
+    fontMenuItem.submenu = fontSub;
+
+    // 6. 语言 / Language
+    NSMenuItem *langMenuItem = [menu addItemWithTitle:BBStr(@"语言 / Language", @"Language / 语言") action:nil keyEquivalent:@""];
+    NSMenu *langSub = [[NSMenu alloc] initWithTitle:langMenuItem.title];
+    NSArray<NSString *> *langTitles = @[BBStr(@"跟随系统", @"System Default"), @"简体中文", @"English"];
+    for (NSInteger l = BBLanguageSystem; l <= BBLanguageEnglish; l++) {
+        NSMenuItem *li = [langSub addItemWithTitle:langTitles[(NSUInteger)l] action:@selector(selectLanguageAction:) keyEquivalent:@""];
+        li.target = self;
+        li.tag = l;
+        li.state = (s.language == l) ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    langMenuItem.submenu = langSub;
+
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:BBStr(@"退出 BarBar", @"Quit BarBar") action:@selector(terminate:) keyEquivalent:@"q"];
+}
+
+- (void)appendSizeSectionToMenu:(NSMenu *)menu title:(NSString *)sectionTitle mode:(BBDisplayMode)mode store:(BBSettingsStore *)s {
+    NSMenuItem *hdr = [menu addItemWithTitle:sectionTitle action:nil keyEquivalent:@""];
+    hdr.enabled = NO;
+
+    BBWindowSizePreset current = [s sizePresetForMode:mode];
+    NSArray<NSString *> *labels = @[BBStr(@"小", @"Small"), BBStr(@"中", @"Medium"), BBStr(@"大", @"Large")];
+    for (NSInteger p = BBWindowSizePresetSmall; p <= BBWindowSizePresetLarge; p++) {
+        NSSize ref = [BBSettingsStore referenceSizeForPreset:(BBWindowSizePreset)p mode:mode];
+        NSString *itemTitle = [NSString stringWithFormat:BBStr(@"%@（%.0f × %.0f）", @"%@ (%.0f × %.0f)"), labels[(NSUInteger)p], ref.width, ref.height];
+        NSMenuItem *item = [menu addItemWithTitle:itemTitle action:@selector(selectWindowSizePreset:) keyEquivalent:@""];
+        item.target = self;
+        item.tag = (mode * 10) + p;
+        item.state = (current == p) ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    NSSize cust = [s customSizeForMode:mode];
+    NSString *custTitle = (current == BBWindowSizePresetCustom)
+        ? [NSString stringWithFormat:BBStr(@"自定义大小…（%.0f × %.0f）", @"Custom Size… (%.0f × %.0f)"), cust.width, cust.height]
+        : BBStr(@"自定义大小…", @"Custom Size…");
+    NSMenuItem *custItem = [menu addItemWithTitle:custTitle action:@selector(promptCustomSizeAction:) keyEquivalent:@""];
+    custItem.target = self;
+    custItem.tag = mode;
+    custItem.state = (current == BBWindowSizePresetCustom) ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+#pragma mark - Menu Actions
+
+- (void)selectListMode:(id)sender { (void)sender; BBSettingsStore.sharedStore.displayMode = BBDisplayModeList; }
+- (void)selectGridMode:(id)sender { (void)sender; BBSettingsStore.sharedStore.displayMode = BBDisplayModeGrid; }
+- (void)selectAppearanceModeAction:(NSMenuItem *)sender { BBSettingsStore.sharedStore.appearanceMode = (BBAppearanceMode)sender.tag; }
+- (void)selectThemeStyleAction:(NSMenuItem *)sender { BBSettingsStore.sharedStore.themeStyle = (BBThemeStyle)sender.tag; }
+- (void)selectLanguageAction:(NSMenuItem *)sender { BBSettingsStore.sharedStore.language = (BBLanguage)sender.tag; }
+- (void)selectAllDisplaysAction:(id)sender { (void)sender; [BBSettingsStore.sharedStore selectAllDisplays]; }
+
+- (void)toggleDisplayAction:(NSMenuItem *)sender {
+    NSNumber *num = sender.representedObject;
+    if (!num) return;
+    [BBSettingsStore.sharedStore toggleDisplayID:(CGDirectDisplayID)num.unsignedIntValue];
+}
+
+- (void)selectWindowSizePreset:(NSMenuItem *)sender {
+    BBDisplayMode mode = (BBDisplayMode)(sender.tag / 10);
+    BBWindowSizePreset preset = (BBWindowSizePreset)(sender.tag % 10);
+    [BBSettingsStore.sharedStore setSizePreset:preset forMode:mode];
+}
+
+- (void)promptCustomSizeAction:(NSMenuItem *)sender {
+    _inModal = YES;
+    [BBSettingsDialogs promptCustomSizeForMode:(BBDisplayMode)sender.tag store:BBSettingsStore.sharedStore];
+    _inModal = NO;
+}
+
+- (void)selectTimingPreset:(NSMenuItem *)sender {
+    [BBSettingsStore.sharedStore applyTimingPreset:(BBTimingPreset)sender.tag];
+}
+
+- (void)promptCustomTimingsAction:(id)sender {
+    (void)sender;
+    _inModal = YES;
+    [BBSettingsDialogs promptCustomTimingsWithStore:BBSettingsStore.sharedStore];
+    _inModal = NO;
+}
+
+- (void)selectFontSizeAction:(NSMenuItem *)sender {
+    NSNumber *num = sender.representedObject;
+    if (num) BBSettingsStore.sharedStore.fontSize = num.doubleValue;
+}
+
+- (void)promptCustomFontSizeAction:(id)sender {
+    (void)sender;
+    _inModal = YES;
+    [BBSettingsDialogs promptCustomFontSizeWithStore:BBSettingsStore.sharedStore];
+    _inModal = NO;
+}
+
+- (void)openPermissionGuideFromMenu:(id)sender {
+    (void)sender;
+    [self hideImmediate];
+    [BBPermissionGuide.sharedGuide showWithFocus:BBPermissionFocusAll autoOpenSettings:NO];
+}
+
+- (void)openAccessibilityGuide:(id)sender {
+    (void)sender;
+    [self hideImmediate];
+    [BBPermissionGuide.sharedGuide showWithFocus:BBPermissionFocusAccessibility autoOpenSettings:YES];
+}
+
+- (void)openScreenRecordingGuide:(id)sender {
+    (void)sender;
+    [self hideImmediate];
+    [BBPermissionGuide.sharedGuide showWithFocus:BBPermissionFocusScreenRecording autoOpenSettings:YES];
+}
+
+- (void)settingsDidChange:(NSNotification *)note {
+    (void)note;
+    [self rebuildHotZones];
+    [self applyPanelTheme:[BBSettingsStore.sharedStore resolvedPalette]];
+    if (BBSettingsStore.sharedStore.displayMode == BBDisplayModeList) {
+        [BBWindowPreviewCache.sharedCache clear];
+    }
+    if (!_panel.visible) return;
+    if (_managing) {
+        [self renderManageView];
+    } else {
+        [self renderCards:_cards ?: @[] message:_empty.stringValue];
+        if (BBSettingsStore.sharedStore.displayMode == BBDisplayModeGrid) {
+            [self requestPreviewsForCurrentCards];
+        }
+    }
+}
+
+- (void)workspaceAppActivated:(NSNotification *)note {
+    NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+    [self recordIfTrackedApplication:app];
+}
+
+- (void)showFromMenu:(id)sender {
+    (void)sender;
+    [self show:[self fallbackScreenForMenu] managing:NO animated:YES];
+    _outside = now() + 1.2;
+}
+
+- (void)openManageFromMenu:(id)sender {
+    (void)sender;
+    [self show:[self fallbackScreenForMenu] managing:YES animated:YES];
+    _outside = now() + 1.5;
+}
+
+- (NSScreen *)fallbackScreenForMenu {
+    NSScreen *statusScreen = _status.button.window.screen;
+    if (statusScreen && [BBSettingsStore.sharedStore isScreenEnabled:statusScreen]) return statusScreen;
+    for (NSScreen *s in NSScreen.screens) {
+        if ([BBSettingsStore.sharedStore isScreenEnabled:s]) return s;
+    }
+    return statusScreen ?: NSScreen.mainScreen ?: NSScreen.screens.firstObject;
+}
+
+#pragma mark - Show / Hide with Custom Animations
+
+- (void)syncCachedCardsActiveState {
+    if (_cards.count == 0) return;
+    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    if (!front) return;
+    pid_t frontPID = front.processIdentifier;
+    BOOL frontIsChrome = [front.bundleIdentifier isEqualToString:BBChromeBundleIdentifier];
+    for (BBCard *c in _cards) {
+        if (c.isChrome) {
+            if (!frontIsChrome) c.isActive = NO;
+            // If front IS Chrome, keep the optimistically set active Chrome window until async refresh confirms.
+        } else {
+            c.isActive = (c.app && c.app.processIdentifier == frontPID);
+        }
+    }
+}
+
+- (void)startPrefetch {
+    if (_prefetching) return;
+    _prefetching = YES;
+    _prefetchGen++;
+    NSUInteger pGen = _prefetchGen;
+    NSArray<BBAppEntry *> *entries = [BBAppStore.sharedStore entries];
+    NSArray<BBCard *> *previous = _cards.copy;
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            NSString *message = nil;
+            NSArray<BBCard *> *fresh = BBReadCardsForEntries(entries, previous, &message);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (pGen != self->_prefetchGen) return;
+                self->_prefetching = NO;
+                self->_prefetchedCards = fresh;
+                self->_prefetchedMessage = message ?: @"";
+                self->_prefetchedAt = now();
+            });
+        }
+    });
+}
+
+- (void)show:(NSScreen *)screen managing:(BOOL)managing animated:(BOOL)animated {
+    if (!screen) return;
+    [_idleCleanupTimer invalidate];
+    _idleCleanupTimer = nil;
+    _screen = screen;
+    _generation++;
+    _animGeneration++;
+    _expanding = NO;
+    _collapsing = NO;
+    _animatingRemoval = NO;
+    _refresh = 0;
+    _outside = 0;
+    _toastUntil = 0;
+    _toast.hidden = YES;
+    _managing = managing;
+
+    BOOL usedFreshPrefetch = NO;
+    if (managing) {
+        _manageItems = [BBAppStore.sharedStore manageItems];
+        [self renderManageView];
+    } else {
+        if (_prefetchedCards && (now() - _prefetchedAt) < 0.6) {
+            NSArray<BBCard *> *fresh = _prefetchedCards;
+            NSString *msg = _prefetchedMessage ?: @"";
+            _prefetchedCards = nil;
+            _prefetchedMessage = nil;
+            usedFreshPrefetch = YES;
+            _refresh = now();
+            [self renderCards:fresh message:msg];
+        } else if (_cards.count > 0) {
+            [self syncCachedCardsActiveState];
+            [self renderCards:_cards message:@""];
+        } else {
+            [self renderCards:@[] message:BBStr(@"正在读取窗口…", @"Loading windows…")];
+        }
+    }
+
+    NSTimeInterval dur = animated ? (BBSettingsStore.sharedStore.expandDurationMs / 1000.0) : 0;
+    if (dur > 0.005) {
+        _expanding = YES;
+        NSRect finalFrame = _targetFrame;
+        NSRect startFrame = NSOffsetRect(finalFrame, 0, 10);
+        [_panel setFrame:startFrame display:YES];
+        _panel.alphaValue = 0.0;
+        [_panel orderFrontRegardless];
+        [_panel invalidateShadow];
+
+        NSUInteger animGen = _animGeneration;
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = dur;
+            ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+            [self->_panel.animator setFrame:finalFrame display:YES];
+            self->_panel.animator.alphaValue = 1.0;
+        } completionHandler:^{
+            if (animGen == self->_animGeneration) {
+                self->_expanding = NO;
+                [self->_panel invalidateShadow];
+            }
+        }];
+    } else {
+        _panel.alphaValue = 1.0;
+        [_panel setFrame:_targetFrame display:YES];
+        [_panel orderFrontRegardless];
+        [_panel invalidateShadow];
+    }
+
+    if (!managing) {
+        if (usedFreshPrefetch) {
+            if (BBSettingsStore.sharedStore.displayMode == BBDisplayModeGrid) {
+                [self requestPreviewsForCurrentCards];
+            }
+        } else {
+            [self refresh];
+        }
+    }
+}
+
+- (void)cancelCollapseAndRestore {
+    if (!_collapsing) return;
+    _collapsing = NO;
+    _animGeneration++;
+    _outside = 0;
+    NSRect finalFrame = _targetFrame;
+    NSTimeInterval dur = MIN(0.12, BBSettingsStore.sharedStore.expandDurationMs / 1000.0);
+    if (dur > 0.005) {
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = dur;
+            ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+            [self->_panel.animator setFrame:finalFrame display:YES];
+            self->_panel.animator.alphaValue = 1.0;
+        } completionHandler:^{
+            [self->_panel invalidateShadow];
+        }];
+    } else {
+        [_panel setFrame:finalFrame display:YES];
+        _panel.alphaValue = 1.0;
+        [_panel invalidateShadow];
+    }
+}
+
+- (void)hideImmediate {
+    _animGeneration++;
+    _generation++;
+    _expanding = NO;
+    _collapsing = NO;
+    _animatingRemoval = NO;
+    _outside = 0;
+    _suppress = YES;
+    _managing = NO;
+    _manageItems = nil;
+    _prefetchedCards = nil;
+    _prefetchedMessage = nil;
+    _toastUntil = 0;
+    _toast.hidden = YES;
+    _panel.alphaValue = 1.0;
+    [_panel orderOut:nil];
+    // Release mounted row views & preview textures immediately while hidden.
+    for (NSView *v in _rows.subviews.copy) [v removeFromSuperview];
+    [self scheduleIdleCleanup];
+}
+
+- (void)scheduleIdleCleanup {
+    [_idleCleanupTimer invalidate];
+    _idleCleanupTimer = [NSTimer scheduledTimerWithTimeInterval:25.0
+                                                         target:self
+                                                       selector:@selector(performIdleCleanup:)
+                                                       userInfo:nil
+                                                        repeats:NO];
+}
+
+- (void)performIdleCleanup:(NSTimer *)timer {
+    (void)timer;
+    _idleCleanupTimer = nil;
+    if (_panel.visible) return;
+    _cards = nil;
+    _manageItems = nil;
+    [BBWindowPreviewCache.sharedCache clear];
+}
+
+- (void)hideAnimated {
+    if (_collapsing || !_panel.visible) return;
+    NSTimeInterval dur = BBSettingsStore.sharedStore.collapseDurationMs / 1000.0;
+    if (dur <= 0.005) {
+        [self hideImmediate];
+        return;
+    }
+
+    _collapsing = YES;
+    _animGeneration++;
+    NSUInteger animGen = _animGeneration;
+    NSRect endFrame = NSOffsetRect(_targetFrame, 0, 8);
+
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+        ctx.duration = dur;
+        ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
+        [self->_panel.animator setFrame:endFrame display:YES];
+        self->_panel.animator.alphaValue = 0.0;
+    } completionHandler:^{
+        if (animGen != self->_animGeneration || !self->_collapsing) return;
+        [self hideImmediate];
+    }];
+}
+
+- (void)toggleDisplayMode:(id)sender {
+    (void)sender;
+    BBSettingsStore *s = BBSettingsStore.sharedStore;
+    s.displayMode = (s.displayMode == BBDisplayModeGrid) ? BBDisplayModeList : BBDisplayModeGrid;
+}
+
+- (void)toggleManageMode:(id)sender {
+    (void)sender;
+    _managing = !_managing;
+    _outside = 0;
+    _toastUntil = 0;
+    _toast.hidden = YES;
+    if (_managing) {
+        _generation++;
+        _manageItems = [BBAppStore.sharedStore manageItems];
+        [self renderManageView];
+    } else {
+        _manageItems = nil;
+        [self renderCards:_cards ?: @[] message:BBStr(@"正在刷新窗口…", @"Refreshing windows…")];
+        [self refresh];
+    }
+}
+
+#pragma mark - Hover Polling Loop
+
+- (void)tick:(NSTimer *)timer {
+    (void)timer;
+    if (_inModal || _menuOpen) return;
+
+    @autoreleasepool {
+        BBSettingsStore *settings = BBSettingsStore.sharedStore;
+        NSPoint p = NSEvent.mouseLocation;
+        NSScreen *hot = nil;
+        for (BBHotZone *z in _hotZones) {
+            NSScreen *s = z.screen;
+            if (s && NSPointInRect(p, z.rect)) {
+                hot = s;
+                break;
+            }
+        }
+
+        if (!hot) {
+            _suppress = NO;
+            _hotPendingScreen = nil;
+            _hotEnteredAt = 0;
+            _prefetchGen++;
+            _prefetching = NO;
+            _prefetchedCards = nil;
+            _prefetchedMessage = nil;
+        }
+
+        if (!_panel.visible) {
+            if (hot && !_suppress) {
+                if (_hotPendingScreen != hot) {
+                    _hotPendingScreen = hot;
+                    _hotEnteredAt = now();
+                    [self startPrefetch];
+                }
+                NSTimeInterval elapsed = now() - _hotEnteredAt;
+                NSTimeInterval openDelay = settings.hoverOpenDelayMs / 1000.0;
+                // Wait up to 32ms max for hotzone prefetch so closed windows never flash on frame 1.
+                NSTimeInterval waitLimit = MAX(openDelay, 0.032);
+                if (elapsed >= openDelay && (!_prefetching || elapsed >= waitLimit)) {
+                    _hotPendingScreen = nil;
+                    [self show:hot managing:NO animated:YES];
+                }
+            }
+            return;
+        }
+
+        if (hot && hot != _screen && !_managing) {
+            [self show:hot managing:NO animated:YES];
+            return;
+        }
+
+        if (_toastUntil > 0 && now() > _toastUntil) {
+            _toastUntil = 0;
+            _toast.hidden = YES;
+            if (!_managing) [self renderCards:_cards ?: @[] message:_empty.stringValue];
+        }
+
+        BOOL inside = (hot == _screen) || NSPointInRect(p, NSInsetRect(_targetFrame, -6, -6));
+        if (inside) {
+            if (_collapsing) [self cancelCollapseAndRestore];
+            _outside = 0;
+        } else if (!_collapsing) {
+            NSTimeInterval closeDelay = settings.hoverCloseDelayMs / 1000.0;
+            if (_managing) closeDelay = MAX(closeDelay, 0.45);
+            if (!_outside) {
+                _outside = now();
+            } else if (now() - _outside >= closeDelay) {
+                [self hideAnimated];
+                return;
+            }
+        }
+
+        if (!_managing && !_collapsing && now() - _refresh > 1.0 && !NSEvent.pressedMouseButtons) {
+            [self refresh];
+        }
+    }
+}
+
+#pragma mark - Refresh & Previews
+
+- (void)requestPreviewsForCurrentCards {
+    if (_managing || !_panel.visible) return;
+    if (BBSettingsStore.sharedStore.displayMode != BBDisplayModeGrid) return;
+    if (!BBHasScreenCapturePermission()) return;
+
+    NSUInteger gen = _generation;
+    NSArray<BBCard *> *snapshot = _cards.copy;
+    [BBWindowPreviewCache.sharedCache refreshPreviewsForCards:snapshot onUpdate:^{
+        if (gen != self->_generation || !self->_panel.visible || self->_managing) return;
+        if (BBSettingsStore.sharedStore.displayMode != BBDisplayModeGrid) return;
+        [self renderCards:self->_cards ?: @[] message:self->_empty.stringValue];
+    }];
+}
+
+- (void)applyFreshCards:(NSArray<BBCard *> *)fresh message:(NSString *)message {
+    // Fallback smooth fade-out + reflow when a card disappears while the panel is already open.
+    if (!_animatingRemoval && !_expanding && !_collapsing && _rows.subviews.count > 0 && _cards.count > 0) {
+        NSMutableArray<BBInteractiveRow *> *removedRows = [NSMutableArray array];
+        NSMutableArray<BBInteractiveRow *> *survivingRows = [NSMutableArray array];
+        NSMutableArray<NSNumber *> *survivingNewIndices = [NSMutableArray array];
+
+        for (NSView *v in _rows.subviews) {
+            if (![v isKindOfClass:[BBInteractiveRow class]]) continue;
+            BBInteractiveRow *row = (BBInteractiveRow *)v;
+            if (!row.card) continue;
+            NSUInteger matchIdx = NSNotFound;
+            for (NSUInteger j = 0; j < fresh.count; j++) {
+                if ([row.card representsSameTargetAsCard:fresh[j]]) {
+                    matchIdx = j;
+                    break;
+                }
+            }
+            if (matchIdx == NSNotFound) {
+                [removedRows addObject:row];
+            } else {
+                [survivingRows addObject:row];
+                [survivingNewIndices addObject:@(matchIdx)];
+            }
+        }
+
+        if (removedRows.count > 0) {
+            _animatingRemoval = YES;
+            NSUInteger gen = _generation;
+            BBSettingsStore *settings = BBSettingsStore.sharedStore;
+            BBDisplayMode mode = settings.displayMode;
+            CGFloat primaryFont = settings.fontSize;
+            CGFloat subFont = settings.subtitleFontSize;
+            CGFloat listRowH = ceil(primaryFont * 1.35 + subFont * 1.35 + 18.0);
+            CGFloat rw = _scroll.contentSize.width;
+
+            // Precompute surviving frames in current layout coordinates.
+            NSUInteger gridCols = 1;
+            CGFloat actualCardW = rw, gridCardH = 0, gridGap = 10;
+            if (mode == BBDisplayModeGrid && fresh.count > 0) {
+                NSSize maxSize = [settings resolvedMaxSizeForMode:mode screen:_screen];
+                CGFloat maxInnerW = maxSize.width - 20.0;
+                NSUInteger maxCols = (NSUInteger)MAX(2.0, floor((maxInnerW + gridGap) / (196.0 + gridGap)));
+                gridCols = (fresh.count < maxCols) ? fresh.count : maxCols;
+                actualCardW = floor((rw - (gridCols - 1) * gridGap) / MAX(1, gridCols));
+                CGFloat previewH = round((actualCardW - 14.0) * 0.60);
+                CGFloat footerH = ceil(primaryFont * 1.35 + subFont * 1.35 + 16.0);
+                gridCardH = previewH + footerH + 10.0;
+            }
+
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+                ctx.duration = 0.16;
+                ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+                for (BBInteractiveRow *r in removedRows) {
+                    r.clickTarget = nil; // Prevent accidental clicks while fading out
+                    r.animator.alphaValue = 0.0;
+                }
+                for (NSUInteger k = 0; k < survivingRows.count; k++) {
+                    BBInteractiveRow *r = survivingRows[k];
+                    NSUInteger idx = survivingNewIndices[k].unsignedIntegerValue;
+                    NSRect targetRect;
+                    if (mode == BBDisplayModeGrid) {
+                        NSUInteger col = idx % MAX(1, gridCols);
+                        NSUInteger rowIdx = idx / MAX(1, gridCols);
+                        targetRect = NSMakeRect(col * (actualCardW + gridGap), rowIdx * (gridCardH + gridGap), actualCardW, gridCardH);
+                    } else {
+                        targetRect = NSMakeRect(0, idx * listRowH + 2, rw, listRowH - 5);
+                    }
+                    r.animator.frame = targetRect;
+                }
+            } completionHandler:^{
+                self->_animatingRemoval = NO;
+                if (gen != self->_generation || !self->_panel.visible || self->_managing) return;
+                [self renderCards:fresh message:message];
+            }];
+            return;
+        }
+    }
+
+    [self renderCards:fresh message:message];
+}
+
+- (void)refresh {
+    if (_busy || _managing || _animatingRemoval) return;
+    _busy = YES;
+    _refresh = now();
+    NSUInteger gen = _generation;
+    NSArray<BBAppEntry *> *entries = [BBAppStore.sharedStore entries];
+    NSArray<BBCard *> *previous = _cards.copy;
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            NSString *message = nil;
+            NSArray<BBCard *> *fresh = BBReadCardsForEntries(entries, previous, &message);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self->_busy = NO;
+                if (gen != self->_generation || !self->_panel.visible || self->_managing || NSEvent.pressedMouseButtons) {
+                    return;
+                }
+                BOOL same = self->_cards && fresh.count == self->_cards.count &&
+                            (fresh.count > 0 || [(self->_empty.stringValue ?: @"") isEqualToString:(message ?: @"")]);
+                for (NSUInteger i = 0; same && i < fresh.count; i++) {
+                    same = [self->_cards[i] isVisuallyEqualToCard:fresh[i]];
+                }
+                if (!same) {
+                    [self applyFreshCards:fresh message:message];
+                }
+                if (BBSettingsStore.sharedStore.displayMode == BBDisplayModeGrid) {
+                    [self requestPreviewsForCurrentCards];
+                }
+            });
+        }
+    });
+}
+
+#pragma mark - Layout & Rendering
+
+- (void)layoutPanelWithWidth:(CGFloat)w height:(CGFloat)h {
+    NSRect f = _screen.frame;
+    CGFloat top = NSMaxY(f) - MAX(NSStatusBar.systemStatusBar.thickness, _screen.safeAreaInsets.top);
+    NSRect nextFrame = NSMakeRect(round(NSMidX(f) - w / 2), round(top - h), w, h);
+    BOOL sameTarget = NSEqualRects(_targetFrame, nextFrame);
+    _targetFrame = nextFrame;
+    if (!_collapsing && !(_expanding && sameTarget)) {
+        [_panel setFrame:_targetFrame display:YES];
+        [_panel invalidateShadow];
+    }
+    _heading.frame = NSMakeRect(16, h - 32, w - 146, 20);
+    _modeBtn.frame = NSMakeRect(w - 120, h - 34, 30, 24);
+    _manageBtn.frame = NSMakeRect(w - 84, h - 34, 70, 24);
+}
+
+- (void)renderCards:(NSArray<BBCard *> *)cards message:(NSString *)message {
+    _cards = cards.copy;
+    BBSettingsStore *settings = BBSettingsStore.sharedStore;
+    BBThemePalette *palette = [settings resolvedPalette];
+    [self applyPanelTheme:palette];
+    BBDisplayMode mode = settings.displayMode;
+    BOOL permission = !AXIsProcessTrusted();
+    BOOL showToast = (_toastUntil > now() && _toast.stringValue.length > 0);
+    BOOL showSCBanner = (mode == BBDisplayModeGrid && cards.count > 0 && !BBHasScreenCapturePermission());
+
+    NSSize maxSize = [settings resolvedMaxSizeForMode:mode screen:_screen];
+    CGFloat primaryFont = settings.fontSize;
+    CGFloat subFont = settings.subtitleFontSize;
+    CGFloat toastH = showToast ? 22 : 0;
+    CGFloat scBannerH = showSCBanner ? 36 : 0;
+    CGFloat headerH = 44;
+    CGFloat bottomPad = 10;
+
+    _modeBtn.hidden = NO;
+    if (mode == BBDisplayModeGrid) {
+        styleIconPillButton(_modeBtn, @"list.bullet", BBStr(@"切换到列表模式", @"Switch to List Mode"), palette.pillBackground, palette.pillText);
+    } else {
+        styleIconPillButton(_modeBtn, @"square.grid.2x2", BBStr(@"切换到横向卡片（带画面）", @"Switch to Horizontal Cards"), palette.pillBackground, palette.pillText);
+    }
+
+    _heading.stringValue = cards.count > 0
+        ? [NSString stringWithFormat:BBStr(@"窗口切换  ·  %lu", @"Windows  ·  %lu"), (unsigned long)cards.count]
+        : @"BarBar";
+    stylePillButton(_manageBtn, BBStr(@"管理 App", @"Manage"), palette.pillBackground, palette.pillText);
+
+    CGFloat panelW = maxSize.width;
+    CGFloat contentH = 0;
+    NSUInteger gridCols = 1;
+    CGFloat gridCardW = 0, gridCardH = 0, gridGap = 10;
+    CGFloat listRowH = ceil(primaryFont * 1.35 + subFont * 1.35 + 18.0);
+
+    if (cards.count > 0) {
+        if (mode == BBDisplayModeGrid) {
+            CGFloat maxInnerW = maxSize.width - 20.0;
+            NSUInteger maxCols = (NSUInteger)MAX(2.0, floor((maxInnerW + gridGap) / (196.0 + gridGap)));
+            CGFloat idealCardW = floor((maxInnerW - (maxCols - 1) * gridGap) / maxCols);
+            if (cards.count < maxCols) {
+                gridCols = cards.count;
+                panelW = round(MAX(340.0, gridCols * idealCardW + (gridCols - 1) * gridGap + 20.0));
+                gridCardW = floor((panelW - 20.0 - (gridCols - 1) * gridGap) / gridCols);
+            } else {
+                gridCols = maxCols;
+                panelW = maxSize.width;
+                gridCardW = idealCardW;
+            }
+            CGFloat previewH = round((gridCardW - 14.0) * 0.60);
+            CGFloat footerH = ceil(primaryFont * 1.35 + subFont * 1.35 + 16.0);
+            gridCardH = previewH + footerH + 10.0;
+            NSUInteger rowCount = (cards.count + gridCols - 1) / gridCols;
+            contentH = rowCount * gridCardH + (rowCount > 0 ? (rowCount - 1) * gridGap : 0) + 4.0;
+        } else {
+            contentH = cards.count * listRowH;
+        }
+    }
+
+    CGFloat maxListAreaH = MAX(100.0, maxSize.height - headerH - scBannerH - toastH - bottomPad);
+    CGFloat visibleListH = (cards.count > 0) ? MIN(contentH, maxListAreaH) : 0;
+    CGFloat panelH = cards.count > 0
+        ? round(headerH + scBannerH + visibleListH + toastH + bottomPad)
+        : (permission ? 128.0 : 94.0);
+    if (cards.count == 0) panelW = MIN(maxSize.width, 380.0);
+
+    [self layoutPanelWithWidth:panelW height:panelH];
+
+    _scBanner.hidden = !showSCBanner;
+    if (showSCBanner) {
+        CGFloat by = panelH - headerH - scBannerH + 4;
+        _scBanner.frame = NSMakeRect(12, by, panelW - 24, 28);
+        _scBannerLabel.frame = NSMakeRect(10, 6, _scBanner.bounds.size.width - 96, 16);
+        _scBannerBtn.frame = NSMakeRect(_scBanner.bounds.size.width - 80, 3, 74, 22);
+    }
+
+    _toast.hidden = !showToast;
+    if (showToast) {
+        _toast.frame = NSMakeRect(16, 8, panelW - 32, 16);
+    }
+
+    _empty.hidden = cards.count > 0;
+    _empty.stringValue = message ?: @"";
+    _empty.frame = NSMakeRect(16, panelH - 78, panelW - 32, 34);
+
+    _permissionBtn.hidden = cards.count > 0 || !permission;
+    _permissionBtn.frame = NSMakeRect(16, 14, 218, 28);
+
+    _scroll.hidden = cards.count == 0;
+    _scroll.frame = NSMakeRect(10, bottomPad + toastH, panelW - 20, visibleListH);
+
+    CGFloat scrollY = _scroll.contentView.bounds.origin.y;
+    for (NSView *v in _rows.subviews.copy) [v removeFromSuperview];
+    CGFloat rw = _scroll.contentSize.width;
+    _rows.frame = NSMakeRect(0, 0, rw, contentH);
+
+    if (mode == BBDisplayModeGrid) {
+        // Recompute card width against actual scroll clip width (accounts for scroller if visible)
+        CGFloat actualCardW = floor((rw - (gridCols - 1) * gridGap) / MAX(1, gridCols));
+        CGFloat previewH = round((actualCardW - 14.0) * 0.60);
+        for (NSUInteger i = 0; i < cards.count; i++) {
+            BBCard *c = cards[i];
+            NSUInteger col = i % gridCols;
+            NSUInteger r = i / gridCols;
+            CGFloat x = col * (actualCardW + gridGap);
+            CGFloat y = r * (gridCardH + gridGap);
+
+            BBInteractiveRow *tile = [[BBInteractiveRow alloc] initWithFrame:NSMakeRect(x, y, actualCardW, gridCardH)];
+            tile.card = c;
+            tile.palette = palette;
+            tile.activeStyle = c.isActive;
+            tile.clickTarget = self;
+            tile.clickAction = @selector(chooseCard:);
+            [tile setAccessibilityElement:YES];
+            [tile setAccessibilityRole:NSAccessibilityButtonRole];
+            [tile setAccessibilityLabel:c.caption.length ? [NSString stringWithFormat:@"%@ · %@", c.profile, c.caption] : c.profile];
+
+            // Preview area (top)
+            NSRect previewFrame = NSMakeRect(7, 7, actualCardW - 14, previewH);
+            NSView *previewBox = [[NSView alloc] initWithFrame:previewFrame];
+            previewBox.wantsLayer = YES;
+            previewBox.layer.cornerRadius = 7;
+            previewBox.layer.masksToBounds = YES;
+            previewBox.layer.backgroundColor = palette.previewBackdrop.CGColor;
+            [tile addSubview:previewBox];
+
+            NSImage *thumb = c.isMinimized ? nil : [BBWindowPreviewCache.sharedCache cachedImageForWindowID:c.windowID];
+            if (thumb) {
+                NSView *imgHost = [[NSView alloc] initWithFrame:previewBox.bounds];
+                imgHost.wantsLayer = YES;
+                imgHost.layer.contents = thumb;
+                imgHost.layer.contentsGravity = kCAGravityResizeAspectFill;
+                imgHost.layer.masksToBounds = YES;
+                [previewBox addSubview:imgHost];
+            } else {
+                CGFloat bigIcon = MIN(42.0, previewH * 0.45);
+                NSImageView *placeholderIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(
+                    round((previewFrame.size.width - bigIcon) / 2.0),
+                    round((previewFrame.size.height - bigIcon) / 2.0) + (c.isMinimized ? 8 : 0),
+                    bigIcon, bigIcon)];
+                placeholderIcon.image = c.icon;
+                placeholderIcon.imageScaling = NSImageScaleProportionallyUpOrDown;
+                [previewBox addSubview:placeholderIcon];
+
+                if (c.isMinimized) {
+                    NSTextField *minTag = makeLabel(BBStr(@"已最小化", @"Minimized"), 10.5, NSFontWeightMedium, palette.secondaryText);
+                    minTag.alignment = NSTextAlignmentCenter;
+                    minTag.frame = NSMakeRect(6, 8, previewFrame.size.width - 12, 14);
+                    [previewBox addSubview:minTag];
+                }
+            }
+
+            if (c.isActive) {
+                NSString *actStr = BBStr(@"当前", @"Active");
+                CGFloat pillW = [settings isChinese] ? 32.0 : 42.0;
+                NSView *pill = [[NSView alloc] initWithFrame:NSMakeRect(previewFrame.size.width - pillW - 6, previewFrame.size.height - 22, pillW, 16)];
+                pill.wantsLayer = YES;
+                pill.layer.cornerRadius = 5;
+                pill.layer.backgroundColor = palette.activeBadgeBackground.CGColor;
+                NSTextField *pillText = makeLabel(actStr, 9.5, NSFontWeightSemibold, palette.activeBadgeText);
+                pillText.alignment = NSTextAlignmentCenter;
+                pillText.frame = NSMakeRect(0, 1, pillW, 13);
+                [pill addSubview:pillText];
+                [previewBox addSubview:pill];
+            }
+
+            // Footer area (icon + title + subtitle)
+            CGFloat footerY = 7 + previewH + 7;
+            CGFloat footerH = gridCardH - footerY - 6;
+            CGFloat smallIcon = MIN(26.0, MAX(18.0, round(primaryFont * 1.45)));
+            NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(8, footerY + round((footerH - smallIcon) / 2.0), smallIcon, smallIcon)];
+            iconView.image = c.icon;
+            iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
+            [tile addSubview:iconView];
+
+            CGFloat tx = 8 + smallIcon + 7;
+            CGFloat tw = actualCardW - tx - 8;
+            CGFloat pLineH = ceil(primaryFont * 1.32);
+            CGFloat sLineH = ceil(subFont * 1.32);
+            BOOL hasSub = c.caption.length > 0;
+
+            NSTextField *primary = makeLabel(c.profile, primaryFont, NSFontWeightSemibold, palette.primaryText);
+            primary.frame = hasSub
+                ? NSMakeRect(tx, footerY, tw, pLineH)
+                : NSMakeRect(tx, footerY + round((footerH - pLineH) / 2.0), tw, pLineH);
+            [tile addSubview:primary];
+
+            if (hasSub) {
+                NSTextField *secondary = makeLabel(c.caption, subFont, NSFontWeightRegular, palette.secondaryText);
+                secondary.frame = NSMakeRect(tx, footerY + pLineH + 1, tw, sLineH);
+                [tile addSubview:secondary];
+            }
+
+            [_rows addSubview:tile];
+        }
+    } else {
+        // List Mode
+        CGFloat iconSz = MIN(34.0, MAX(22.0, round(24.0 + (primaryFont - 13.0) * 0.9)));
+        CGFloat pLineH = ceil(primaryFont * 1.32);
+        CGFloat sLineH = ceil(subFont * 1.32);
+
+        for (NSUInteger i = 0; i < cards.count; i++) {
+            BBCard *c = cards[i];
+            BBInteractiveRow *row = [[BBInteractiveRow alloc] initWithFrame:NSMakeRect(0, i * listRowH + 2, rw, listRowH - 5)];
+            row.card = c;
+            row.palette = palette;
+            row.activeStyle = c.isActive;
+            row.clickTarget = self;
+            row.clickAction = @selector(chooseCard:);
+            [row setAccessibilityElement:YES];
+            [row setAccessibilityRole:NSAccessibilityButtonRole];
+            [row setAccessibilityLabel:c.caption.length ? [NSString stringWithFormat:@"%@ · %@", c.profile, c.caption] : c.profile];
+
+            NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(10, round((row.bounds.size.height - iconSz) / 2.0), iconSz, iconSz)];
+            iconView.image = c.icon;
+            iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
+            [row addSubview:iconView];
+
+            CGFloat textX = 10 + iconSz + 9;
+            CGFloat pillW = [settings isChinese] ? 34.0 : 44.0;
+            CGFloat badgeW = c.isActive ? (pillW + 8.0) : 0;
+            CGFloat textW = row.bounds.size.width - textX - 10 - badgeW;
+            BOOL hasSub = c.caption.length > 0;
+            CGFloat blockH = hasSub ? (pLineH + sLineH + 1) : pLineH;
+            CGFloat startY = round((row.bounds.size.height - blockH) / 2.0);
+
+            NSTextField *primary = makeLabel(c.profile, primaryFont, NSFontWeightSemibold, palette.primaryText);
+            primary.frame = NSMakeRect(textX, startY, textW, pLineH);
+            [row addSubview:primary];
+
+            if (hasSub) {
+                NSTextField *secondary = makeLabel(c.caption, subFont, NSFontWeightRegular, palette.secondaryText);
+                secondary.frame = NSMakeRect(textX, startY + pLineH + 1, textW, sLineH);
+                [row addSubview:secondary];
+            }
+
+            if (c.isActive) {
+                CGFloat pillH = 18;
+                NSView *pill = [[NSView alloc] initWithFrame:NSMakeRect(row.bounds.size.width - pillW - 10,
+                                                                        round((row.bounds.size.height - pillH) / 2.0),
+                                                                        pillW, pillH)];
+                pill.wantsLayer = YES;
+                pill.layer.cornerRadius = 5;
+                pill.layer.backgroundColor = palette.activeBadgeBackground.CGColor;
+                NSTextField *badge = makeLabel(BBStr(@"当前", @"Active"), 10.0, NSFontWeightSemibold, palette.activeBadgeText);
+                badge.alignment = NSTextAlignmentCenter;
+                badge.frame = NSMakeRect(0, 2, pillW, 14);
+                [pill addSubview:badge];
+                [row addSubview:pill];
+            }
+
+            [_rows addSubview:row];
+        }
+    }
+
+    [_scroll.contentView scrollToPoint:NSMakePoint(0, MAX(0, MIN(scrollY, MAX(0, _rows.frame.size.height - visibleListH))))];
+    [_scroll reflectScrolledClipView:_scroll.contentView];
+}
+
+- (void)renderManageView {
+    NSArray<BBManageItem *> *items = _manageItems ?: @[];
+    BBSettingsStore *settings = BBSettingsStore.sharedStore;
+    BBThemePalette *palette = [settings resolvedPalette];
+    [self applyPanelTheme:palette];
+    CGFloat fontSz = MIN(16.0, MAX(11.5, settings.fontSize));
+    CGFloat rowH = ceil(fontSz * 1.5 + 20.0);
+    CGFloat w = 368;
+    CGFloat listH = MIN(items.count * rowH, MIN(400, _screen.visibleFrame.size.height * 0.65));
+    CGFloat h = items.count > 0 ? (listH + 54) : 96;
+
+    [self layoutPanelWithWidth:w height:h];
+
+    _modeBtn.hidden = YES;
+    _scBanner.hidden = YES;
+    _heading.stringValue = BBStr(@"管理 App", @"Manage Apps");
+    stylePillButton(_manageBtn, BBStr(@"完成", @"Done"), palette.doneButtonBackground, palette.doneButtonText);
+
+    _toast.hidden = YES;
+    _permissionBtn.hidden = YES;
+
+    _empty.hidden = items.count > 0;
+    _empty.stringValue = BBStr(@"没有检测到正在运行的常规桌面 App", @"No running desktop apps detected");
+    _empty.frame = NSMakeRect(16, h - 76, w - 32, 32);
+
+    _scroll.hidden = items.count == 0;
+    _scroll.frame = NSMakeRect(10, 10, w - 20, listH);
+
+    CGFloat scrollY = _scroll.contentView.bounds.origin.y;
+    for (NSView *v in _rows.subviews.copy) [v removeFromSuperview];
+    CGFloat rw = _scroll.contentSize.width;
+    _rows.frame = NSMakeRect(0, 0, rw, items.count * rowH);
+
+    for (NSUInteger i = 0; i < items.count; i++) {
+        BBManageItem *item = items[i];
+        BBInteractiveRow *row = [[BBInteractiveRow alloc] initWithFrame:NSMakeRect(0, i * rowH + 2, rw, rowH - 4)];
+        row.manageItem = item;
+        row.palette = palette;
+        row.activeStyle = item.added;
+        row.clickTarget = self;
+        row.clickAction = @selector(toggleManageRow:);
+        [row setAccessibilityElement:YES];
+        [row setAccessibilityRole:NSAccessibilityCheckBoxRole];
+        [row setAccessibilityLabel:item.entry.displayName];
+
+        NSImageView *checkView = [[NSImageView alloc] initWithFrame:NSMakeRect(10, round((row.bounds.size.height - 16) / 2.0), 16, 16)];
+        NSString *sym = item.added ? @"checkmark.circle.fill" : @"circle";
+        checkView.image = [NSImage imageWithSystemSymbolName:sym accessibilityDescription:item.added ? @"已添加" : @"未添加"];
+        checkView.contentTintColor = item.added ? palette.checkSelectedColor : palette.checkUnselectedColor;
+        [row addSubview:checkView];
+
+        NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(34, round((row.bounds.size.height - 20) / 2.0), 20, 20)];
+        iconView.image = item.icon;
+        iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
+        [row addSubview:iconView];
+
+        NSString *tagText = nil;
+        if (!item.running) tagText = BBStr(@"未运行", @"Not Running");
+        else if (item.entry.isChrome) tagText = BBStr(@"按窗口展开", @"Per Window");
+        CGFloat tagW = tagText ? 76 : 0;
+
+        CGFloat lineH = ceil(fontSz * 1.32);
+        NSTextField *nameLabel = makeLabel(item.entry.displayName, fontSz, item.added ? NSFontWeightSemibold : NSFontWeightRegular,
+                                           item.running ? palette.primaryText : palette.secondaryText);
+        nameLabel.frame = NSMakeRect(62, round((row.bounds.size.height - lineH) / 2.0), row.bounds.size.width - 72 - tagW, lineH);
+        [row addSubview:nameLabel];
+
+        if (tagText) {
+            NSTextField *tag = makeLabel(tagText, 10.5, NSFontWeightRegular, palette.secondaryText);
+            tag.alignment = NSTextAlignmentRight;
+            tag.frame = NSMakeRect(row.bounds.size.width - tagW - 10, round((row.bounds.size.height - 14) / 2.0), tagW, 14);
+            [row addSubview:tag];
+        }
+
+        [_rows addSubview:row];
+    }
+
+    [_scroll.contentView scrollToPoint:NSMakePoint(0, MAX(0, MIN(scrollY, MAX(0, _rows.frame.size.height - listH))))];
+    [_scroll reflectScrolledClipView:_scroll.contentView];
+}
+
+- (void)toggleManageRow:(BBInteractiveRow *)row {
+    BBManageItem *item = row.manageItem;
+    if (!item) return;
+    [BBAppStore.sharedStore toggleEntry:item.entry];
+    _manageItems = [BBAppStore.sharedStore manageItems];
+    [self renderManageView];
+}
+
+- (void)chooseCard:(BBInteractiveRow *)row {
+    BBCard *card = row.card;
+    if (!card) return;
+    NSUInteger gen = _generation;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        @autoreleasepool {
+            BOOL ok = BBSelect(card);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (gen != self->_generation) return;
+                if (ok) {
+                    // Optimistically update cached active card so the next hover renders the new active state on frame 1.
+                    for (BBCard *c in self->_cards) {
+                        c.isActive = (c == card);
+                    }
+                    [self hideImmediate];
+                } else {
+                    self->_toast.stringValue = BBStr(@"该窗口已关闭或暂时无法切换，已刷新列表", @"Window closed or unavailable — list refreshed");
+                    self->_toastUntil = now() + 1.8;
+                    [self renderCards:self->_cards ?: @[] message:self->_empty.stringValue];
+                    [self refresh];
+                }
+            });
+        }
+    });
+}
+
+@end
+
+int main(void) {
+    @autoreleasepool {
+        NSApplication *app = NSApplication.sharedApplication;
+        [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        __attribute__((objc_precise_lifetime)) App *delegate = [App new];
+        app.delegate = delegate;
+        [app run];
+        (void)delegate;
+        return 0;
+    }
+}

@@ -1,0 +1,2213 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="glass" data-mode="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="BarBar — Hover at the top of your Mac screen to switch apps and Chrome profiles in one click. Native Objective-C, 15 MB memory.">
+  <title>BarBar — Top-Bar Window &amp; Chrome Profile Switcher for macOS</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <style>
+    :root {
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, monospace;
+      --radius-win: 20px;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* ==================== THEME TOKENS (3 Native Styles × Light / Dark) ==================== */
+    /* 1. Native Glass (Default) */
+    html[data-theme="glass"][data-mode="light"] {
+      color-scheme: light;
+      --bg-base: #eef2f8;
+      --bg-wall:
+        radial-gradient(ellipse 80% 60% at 14% 8%, rgba(125, 185, 255, 0.34), transparent 62%),
+        radial-gradient(ellipse 70% 58% at 88% 16%, rgba(196, 181, 253, 0.24), transparent 60%),
+        radial-gradient(ellipse 75% 60% at 54% 96%, rgba(253, 214, 178, 0.28), transparent 62%),
+        linear-gradient(180deg, #f4f7fc 0%, #eaedf5 100%);
+      --ink: #1d1d1f;
+      --muted: #525660;
+      --quiet: #6e7380;
+
+      /* Content layer: clean opaque macOS window & grouped surfaces (no glass-on-glass) */
+      --window-bg: #ffffff;
+      --window-chrome: #fbfbfd;
+      --window-border: rgba(0, 0, 0, 0.085);
+      --window-shadow: 0 28px 70px rgba(15, 23, 42, 0.10), 0 4px 16px rgba(15, 23, 42, 0.05), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+      --card-bg: #f5f6f8;
+      --card-elevated: #ffffff;
+      --card-hover: #eef1f6;
+      --card-border: rgba(0, 0, 0, 0.065);
+      --preview-bg: #ebedf2;
+
+      /* Functional layer: Liquid Glass surfaces */
+      --glass-bg: rgba(255, 255, 255, 0.72);
+      --glass-strong: rgba(255, 255, 255, 0.82);
+      --glass-border: rgba(255, 255, 255, 0.82);
+      --glass-stroke: rgba(15, 23, 42, 0.10);
+      --glass-shadow: 0 20px 50px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+
+      /* Accent & Controls (WCAG AA verified >= 4.5:1) */
+      --accent: #0071e3;
+      --accent-hover: #0066cc;
+      --accent-text: #0066cc;
+      --accent-soft: rgba(0, 113, 227, 0.09);
+      --accent-border: rgba(0, 113, 227, 0.34);
+      --accent-ink: #ffffff;
+      --pill-bg: rgba(15, 23, 42, 0.055);
+      --pill-hover: rgba(15, 23, 42, 0.10);
+      --cta-bg: #1d1d1f;
+      --cta-ink: #ffffff;
+      --good: #15803d;
+    }
+
+    html[data-theme="glass"][data-mode="dark"] {
+      color-scheme: dark;
+      --bg-base: #0b0d12;
+      --bg-wall:
+        radial-gradient(ellipse 72% 54% at 18% 12%, rgba(37, 99, 235, 0.24), transparent 62%),
+        radial-gradient(ellipse 64% 52% at 84% 22%, rgba(124, 58, 237, 0.16), transparent 62%),
+        radial-gradient(ellipse 68% 50% at 50% 96%, rgba(14, 165, 233, 0.12), transparent 62%),
+        linear-gradient(180deg, #0d1017 0%, #090b10 100%);
+      --ink: #f5f5f7;
+      --muted: #a1a1aa;
+      --quiet: #84848e;
+
+      --window-bg: #1c1c1e;
+      --window-chrome: #212124;
+      --window-border: rgba(255, 255, 255, 0.11);
+      --window-shadow: 0 32px 84px rgba(0, 0, 0, 0.56), 0 4px 18px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      --card-bg: #252529;
+      --card-elevated: #2c2c31;
+      --card-hover: #313137;
+      --card-border: rgba(255, 255, 255, 0.08);
+      --preview-bg: #141417;
+
+      --glass-bg: rgba(28, 28, 32, 0.72);
+      --glass-strong: rgba(32, 32, 37, 0.82);
+      --glass-border: rgba(255, 255, 255, 0.16);
+      --glass-stroke: rgba(255, 255, 255, 0.12);
+      --glass-shadow: 0 24px 64px rgba(0, 0, 0, 0.56), 0 2px 10px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+
+      --accent: #0071e3;
+      --accent-hover: #147ce5;
+      --accent-text: #5cb0ff;
+      --accent-soft: rgba(10, 132, 255, 0.17);
+      --accent-border: rgba(92, 176, 255, 0.44);
+      --accent-ink: #ffffff;
+      --pill-bg: rgba(255, 255, 255, 0.085);
+      --pill-hover: rgba(255, 255, 255, 0.14);
+      --cta-bg: #f5f5f7;
+      --cta-ink: #111114;
+      --good: #34d399;
+    }
+
+    /* 2. Notch Ink */
+    html[data-theme="ink"][data-mode="light"] {
+      color-scheme: light;
+      --bg-base: #e9ecf1;
+      --bg-wall:
+        radial-gradient(ellipse 75% 55% at 22% 10%, rgba(148, 163, 184, 0.24), transparent 62%),
+        radial-gradient(ellipse 68% 55% at 84% 86%, rgba(59, 130, 246, 0.12), transparent 62%),
+        linear-gradient(180deg, #eff1f5 0%, #e4e7ee 100%);
+      --ink: #111318;
+      --muted: #4b5563;
+      --quiet: #647082;
+
+      --window-bg: #ffffff;
+      --window-chrome: #f8f9fb;
+      --window-border: rgba(15, 23, 42, 0.11);
+      --window-shadow: 0 26px 64px rgba(15, 23, 42, 0.11), 0 2px 10px rgba(15, 23, 42, 0.05);
+      --card-bg: #f3f4f6;
+      --card-elevated: #ffffff;
+      --card-hover: #e9ecf1;
+      --card-border: rgba(15, 23, 42, 0.08);
+      --preview-bg: #e5e7eb;
+
+      --glass-bg: rgba(246, 247, 249, 0.84);
+      --glass-strong: rgba(248, 249, 251, 0.90);
+      --glass-border: rgba(255, 255, 255, 0.85);
+      --glass-stroke: rgba(15, 23, 42, 0.12);
+      --glass-shadow: 0 22px 54px rgba(15, 23, 42, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --accent-text: #1d4ed8;
+      --accent-soft: rgba(29, 78, 216, 0.09);
+      --accent-border: rgba(29, 78, 216, 0.36);
+      --accent-ink: #ffffff;
+      --pill-bg: rgba(15, 23, 42, 0.065);
+      --pill-hover: rgba(15, 23, 42, 0.11);
+      --cta-bg: #111318;
+      --cta-ink: #ffffff;
+      --good: #15803d;
+    }
+
+    html[data-theme="ink"][data-mode="dark"] {
+      color-scheme: dark;
+      --bg-base: #060608;
+      --bg-wall:
+        radial-gradient(ellipse 70% 50% at 24% 12%, rgba(37, 99, 235, 0.16), transparent 60%),
+        radial-gradient(ellipse 65% 50% at 80% 88%, rgba(71, 85, 105, 0.16), transparent 62%),
+        linear-gradient(180deg, #09090c 0%, #050507 100%);
+      --ink: #f8fafc;
+      --muted: #9ca3af;
+      --quiet: #828a99;
+
+      --window-bg: #141418;
+      --window-chrome: #18181d;
+      --window-border: rgba(255, 255, 255, 0.10);
+      --window-shadow: 0 34px 86px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      --card-bg: #1c1c22;
+      --card-elevated: #23232a;
+      --card-hover: #292932;
+      --card-border: rgba(255, 255, 255, 0.075);
+      --preview-bg: #0c0c0f;
+
+      --glass-bg: rgba(14, 14, 18, 0.84);
+      --glass-strong: rgba(18, 18, 23, 0.90);
+      --glass-border: rgba(255, 255, 255, 0.14);
+      --glass-stroke: rgba(255, 255, 255, 0.11);
+      --glass-shadow: 0 26px 66px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-text: #7cb6ff;
+      --accent-soft: rgba(37, 99, 235, 0.20);
+      --accent-border: rgba(96, 165, 250, 0.48);
+      --accent-ink: #ffffff;
+      --pill-bg: rgba(255, 255, 255, 0.085);
+      --pill-hover: rgba(255, 255, 255, 0.14);
+      --cta-bg: #f8fafc;
+      --cta-ink: #09090c;
+      --good: #34d399;
+    }
+
+    /* 3. Warm Paper & Zinc */
+    html[data-theme="warm"][data-mode="light"] {
+      color-scheme: light;
+      --bg-base: #f2ede5;
+      --bg-wall:
+        radial-gradient(ellipse 76% 56% at 18% 12%, rgba(238, 198, 152, 0.30), transparent 62%),
+        radial-gradient(ellipse 68% 54% at 86% 84%, rgba(226, 200, 178, 0.28), transparent 62%),
+        linear-gradient(180deg, #f6f2eb 0%, #ede6dc 100%);
+      --ink: #221f1c;
+      --muted: #5c564f;
+      --quiet: #746d65;
+
+      --window-bg: #fffdfa;
+      --window-chrome: #faf7f2;
+      --window-border: rgba(68, 56, 44, 0.10);
+      --window-shadow: 0 26px 66px rgba(48, 36, 22, 0.09), 0 3px 12px rgba(48, 36, 22, 0.04);
+      --card-bg: #f5f1ea;
+      --card-elevated: #fffdfa;
+      --card-hover: #ece6dc;
+      --card-border: rgba(68, 56, 44, 0.08);
+      --preview-bg: #eae3d8;
+
+      --glass-bg: rgba(252, 249, 244, 0.78);
+      --glass-strong: rgba(252, 249, 244, 0.86);
+      --glass-border: rgba(255, 253, 249, 0.84);
+      --glass-stroke: rgba(68, 56, 44, 0.11);
+      --glass-shadow: 0 20px 52px rgba(44, 32, 18, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+
+      --accent: #b45309;
+      --accent-hover: #92400e;
+      --accent-text: #9a4406;
+      --accent-soft: rgba(180, 83, 9, 0.095);
+      --accent-border: rgba(180, 83, 9, 0.36);
+      --accent-ink: #ffffff;
+      --pill-bg: rgba(68, 56, 44, 0.065);
+      --pill-hover: rgba(68, 56, 44, 0.115);
+      --cta-bg: #221f1c;
+      --cta-ink: #faf7f2;
+      --good: #15803d;
+    }
+
+    html[data-theme="warm"][data-mode="dark"] {
+      color-scheme: dark;
+      --bg-base: #11100f;
+      --bg-wall:
+        radial-gradient(ellipse 72% 54% at 18% 12%, rgba(217, 119, 6, 0.16), transparent 62%),
+        radial-gradient(ellipse 64% 50% at 84% 86%, rgba(161, 98, 7, 0.12), transparent 62%),
+        linear-gradient(180deg, #141312 0%, #0e0d0c 100%);
+      --ink: #f5f3ef;
+      --muted: #a6a097;
+      --quiet: #8a847c;
+
+      --window-bg: #1d1c1a;
+      --window-chrome: #22211f;
+      --window-border: rgba(255, 248, 236, 0.10);
+      --window-shadow: 0 32px 84px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 248, 236, 0.06);
+      --card-bg: #262422;
+      --card-elevated: #2e2c29;
+      --card-hover: #35322e;
+      --card-border: rgba(255, 248, 236, 0.08);
+      --preview-bg: #141312;
+
+      --glass-bg: rgba(29, 28, 26, 0.78);
+      --glass-strong: rgba(34, 32, 30, 0.86);
+      --glass-border: rgba(255, 248, 236, 0.15);
+      --glass-stroke: rgba(255, 248, 236, 0.11);
+      --glass-shadow: 0 24px 64px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 248, 236, 0.12);
+
+      --accent: #f59e0b;
+      --accent-hover: #d97706;
+      --accent-text: #fbbf24;
+      --accent-soft: rgba(245, 158, 11, 0.16);
+      --accent-border: rgba(251, 191, 36, 0.45);
+      --accent-ink: #181715;
+      --pill-bg: rgba(255, 248, 236, 0.085);
+      --pill-hover: rgba(255, 248, 236, 0.14);
+      --cta-bg: #f5f3ef;
+      --cta-ink: #181715;
+      --good: #34d399;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html {
+      height: 100%;
+    }
+    html, body {
+      font-family: var(--font-sans);
+      color: var(--ink);
+      background: var(--bg-base);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: background 260ms ease, color 220ms ease;
+    }
+
+    body {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Refined macOS ambient studio backdrop */
+    .ambient {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background: var(--bg-wall);
+      transition: background 320ms ease;
+    }
+
+    /* ==================== FUNCTIONAL LAYER 1: LIQUID GLASS TOP MENU BAR ==================== */
+    .topbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 40px;
+      z-index: 40;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      padding: 0 18px;
+      background: var(--glass-bg);
+      border-bottom: 1px solid var(--glass-stroke);
+      backdrop-filter: blur(28px) saturate(185%);
+      -webkit-backdrop-filter: blur(28px) saturate(185%);
+    }
+
+    .tb-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .tb-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 680;
+      font-size: 13.5px;
+      letter-spacing: -0.015em;
+      border-radius: 6px;
+    }
+    .tb-brand svg {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      flex: 0 0 auto;
+    }
+    .tb-sep {
+      width: 1px;
+      height: 13px;
+      background: var(--glass-stroke);
+    }
+    .tb-active-window {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Top-Center BarBar Trigger Pill (Monochrome Liquid Glass at rest) */
+    .hotzone {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 40px;
+      padding: 0 12px;
+    }
+    .notch-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 28px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid var(--glass-stroke);
+      background: var(--glass-strong);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 580;
+      letter-spacing: -0.005em;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06), inset 0 1px 0 var(--glass-border);
+      transition: transform 180ms var(--ease-out), background 180ms ease, border-color 180ms ease, box-shadow 180ms ease, color 180ms ease;
+    }
+    .notch-pill:hover {
+      background: var(--card-elevated);
+      border-color: var(--window-border);
+      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.09), inset 0 1px 0 var(--glass-border);
+    }
+    .notch-pill.is-open {
+      background: var(--cta-bg);
+      color: var(--cta-ink);
+      border-color: transparent;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+    }
+    .pulse-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex: 0 0 auto;
+    }
+    .notch-pill.is-open .pulse-dot {
+      background: currentColor;
+      opacity: 0.85;
+    }
+    .pill-chevron {
+      width: 11px;
+      height: 11px;
+      opacity: 0.58;
+      transition: transform 200ms var(--ease-out);
+    }
+    .notch-pill.is-open .pill-chevron {
+      transform: rotate(180deg);
+      opacity: 0.85;
+    }
+
+    .tb-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+    .tb-chip {
+      height: 28px;
+      min-width: 28px;
+      padding: 0 9px;
+      border-radius: 7px;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 560;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: background 140ms ease;
+    }
+    .tb-chip:hover { background: var(--pill-bg); }
+    .tb-chip svg { width: 14px; height: 14px; flex: 0 0 auto; }
+
+    /* ==================== FUNCTIONAL LAYER 2: LIVE BARBAR LIQUID GLASS DRAWER ==================== */
+    .bb-drawer-wrap {
+      position: fixed;
+      top: 46px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px) scale(0.985);
+      z-index: 50;
+      opacity: 0;
+      pointer-events: none;
+      width: min(392px, calc(100vw - 24px));
+      transition:
+        opacity 150ms ease,
+        transform 200ms var(--ease-out),
+        width 220ms var(--ease-out);
+    }
+    .bb-drawer-wrap.is-grid {
+      width: min(728px, calc(100vw - 24px));
+    }
+    .bb-drawer-wrap.is-open {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateX(-50%) translateY(0) scale(1);
+    }
+
+    .bb-drawer {
+      border-radius: 16px;
+      padding: 12px;
+      background: var(--glass-strong);
+      border: 1px solid var(--glass-stroke);
+      box-shadow: var(--glass-shadow);
+      backdrop-filter: blur(32px) saturate(190%);
+      -webkit-backdrop-filter: blur(32px) saturate(190%);
+    }
+
+    .bb-drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 4px 10px;
+    }
+    .bb-drawer-title {
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+    .bb-drawer-tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .bb-pill-btn {
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 7px;
+      border: 0;
+      background: var(--pill-bg);
+      color: var(--ink);
+      font-size: 11.5px;
+      font-weight: 560;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 140ms ease;
+    }
+    .bb-pill-btn:hover { background: var(--pill-hover); }
+    .bb-pill-btn svg { width: 12px; height: 12px; opacity: 0.78; }
+
+    .bb-cards-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .bb-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .bb-card {
+      width: 100%;
+      text-align: left;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transition: background 130ms ease, border-color 130ms ease;
+    }
+    .bb-card:hover {
+      background: var(--pill-bg);
+    }
+    .bb-card.is-active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+    .bb-cards-grid .bb-card {
+      flex-direction: column;
+      align-items: stretch;
+      padding: 7px;
+      gap: 7px;
+      background: var(--card-elevated);
+      border-color: var(--card-border);
+    }
+    .bb-cards-grid .bb-card.is-active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+
+    .bb-thumb {
+      display: none;
+      height: 76px;
+      border-radius: 7px;
+      background: var(--preview-bg);
+      position: relative;
+      overflow: hidden;
+      padding: 7px;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .bb-cards-grid .bb-thumb { display: flex; }
+
+    .bb-card-foot {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      flex: 1;
+    }
+    .bb-ic {
+      width: 26px; height: 26px;
+      border-radius: 7px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .bb-ic svg { width: 14px; height: 14px; }
+    .bb-cards-grid .bb-ic { width: 20px; height: 20px; border-radius: 5px; font-size: 9.5px; }
+    .bb-cards-grid .bb-ic svg { width: 11px; height: 11px; }
+
+    .ic-barbar { background: linear-gradient(180deg, #338fff, #195cd9); }
+    .ic-chrome { background: conic-gradient(#ea4335 0 120deg, #fbbc05 120deg 240deg, #34a853 240deg 360deg); position: relative; }
+    .ic-chrome::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #4285f4; border: 2px solid #fff; }
+    .bb-cards-grid .ic-chrome::after { width: 7px; height: 7px; border-width: 1.5px; }
+    .ic-grid { background: linear-gradient(145deg, #5e5ce6, #0ea5e9); }
+    .ic-theme { background: linear-gradient(145deg, #f59e0b, #ef4444); }
+    .ic-perf { background: linear-gradient(145deg, #10b981, #059669); }
+    .ic-t3 { background: #18181b; border: 1px solid rgba(255,255,255,0.16); font-size: 9.5px; }
+    .ic-orca { background: linear-gradient(145deg, #2563eb, #0ea5e9); }
+    .ic-gs { background: linear-gradient(145deg, #f97316, #db2777); }
+
+    .bb-meta { min-width: 0; flex: 1; }
+    .bb-name {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bb-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 1px;
+    }
+    .bb-active-tag {
+      font-size: 10.5px;
+      font-weight: 620;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      flex: 0 0 auto;
+    }
+    .bb-cards-grid .bb-card-foot .bb-active-tag { display: none; }
+    .bb-thumb-tag {
+      position: absolute;
+      top: 5px; right: 5px;
+      font-size: 9.5px;
+      font-weight: 620;
+      padding: 1.5px 6px;
+      border-radius: 5px;
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .bb-drawer-hint {
+      margin-top: 8px;
+      padding: 8px 4px 2px;
+      border-top: 1px solid var(--card-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--quiet);
+    }
+
+    /* ==================== CONTENT LAYER: CENTERED SINGLE-SCREEN MACOS WINDOW ==================== */
+    .workspace {
+      position: relative;
+      z-index: 10;
+      flex: 1;
+      width: 100%;
+      max-width: 1156px;
+      margin: 0 auto;
+      padding: 68px 28px 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .stage-window {
+      width: 100%;
+      border-radius: var(--radius-win);
+      background: var(--window-bg);
+      border: 1px solid var(--window-border);
+      box-shadow: var(--window-shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-height: 610px;
+      transition: background 240ms ease, border-color 240ms ease, box-shadow 240ms ease;
+    }
+    @media (min-height: 800px) and (min-width: 861px) {
+      .stage-window { min-height: 668px; }
+    }
+    @media (min-height: 900px) and (min-width: 861px) {
+      .stage-window { min-height: 736px; }
+    }
+
+    .win-chrome {
+      height: 46px;
+      padding: 0 20px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      border-bottom: 1px solid var(--card-border);
+      background: var(--window-chrome);
+      flex: 0 0 auto;
+    }
+    .traffic {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .traffic span {
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.14);
+    }
+    .traffic span:nth-child(1) { background: #ff5f57; }
+    .traffic span:nth-child(2) { background: #febc2e; }
+    .traffic span:nth-child(3) { background: #28c840; }
+
+    .win-title-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+    }
+    .win-chrome-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+    }
+
+    .stage-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: clamp(32px, 4.2vw, 48px) clamp(30px, 4.5vw, 54px);
+      animation: stageFade 220ms var(--ease-out);
+    }
+    @keyframes stageFade {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Native macOS Window Footer Pager */
+    .win-footer {
+      height: 48px;
+      padding: 0 18px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 12px;
+      border-top: 1px solid var(--card-border);
+      background: var(--window-chrome);
+      flex: 0 0 auto;
+    }
+    .wf-left {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      min-width: 0;
+    }
+    .wf-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      min-width: 0;
+    }
+    .wf-nav-btn {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 560;
+      letter-spacing: -0.005em;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      max-width: 100%;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .wf-nav-btn span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wf-nav-btn svg {
+      width: 13px;
+      height: 13px;
+      flex: 0 0 auto;
+      opacity: 0.72;
+      transition: transform 160ms var(--ease-out), opacity 140ms ease;
+    }
+    .wf-nav-btn:hover {
+      background: var(--pill-bg);
+      color: var(--ink);
+    }
+    .wf-nav-btn:hover svg { opacity: 1; }
+    .wf-nav-btn.is-prev:hover svg { transform: translateX(-2px); }
+    .wf-nav-btn.is-next:hover svg { transform: translateX(2px); }
+    .wf-nav-btn.is-hidden {
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .wf-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .wf-dot {
+      height: 24px;
+      min-width: 20px;
+      padding: 0 4px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .wf-dot-pip {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--quiet);
+      opacity: 0.42;
+      transition: width 220ms var(--ease-out), background 180ms ease, opacity 180ms ease;
+    }
+    .wf-dot:hover .wf-dot-pip {
+      opacity: 0.85;
+    }
+    .wf-dot.is-active .wf-dot-pip {
+      width: 20px;
+      background: var(--accent);
+      opacity: 1;
+    }
+
+    /* ==================== SCENE 0: OVERVIEW HERO ==================== */
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: clamp(28px, 4.4vw, 56px);
+      align-items: center;
+    }
+    .hero-grid > *, .compare-grid > *, .perf-grid > *, .preview-panel { min-width: 0; }
+
+    h1 {
+      font-size: clamp(30px, 3.2vw, 42px);
+      line-height: 1.15;
+      letter-spacing: -0.028em;
+      font-weight: 720;
+      text-wrap: balance;
+      margin-bottom: 16px;
+    }
+    .lead {
+      font-size: 15.5px;
+      line-height: 1.66;
+      color: var(--muted);
+      max-width: 510px;
+      margin-bottom: 28px;
+    }
+    .cta-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .btn {
+      height: 44px;
+      padding: 0 20px;
+      border-radius: 11px;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.005em;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid transparent;
+      transition: transform 150ms var(--ease-out), background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary {
+      background: var(--card-bg);
+      color: var(--ink);
+      border-color: var(--card-border);
+    }
+    .btn-secondary:hover { background: var(--card-hover); }
+    .btn svg { width: 15px; height: 15px; flex: 0 0 auto; }
+
+    .sys-note {
+      font-size: 12.5px;
+      color: var(--quiet);
+      margin-bottom: 26px;
+    }
+    .stat-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .stat-box {
+      padding: 16px 16px;
+      border-radius: var(--radius-md);
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+    }
+    .stat-val {
+      font-family: var(--font-mono);
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .stat-lbl {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+      line-height: 1.38;
+    }
+
+    /* Right side of Overview: Authentic BarBar Popover Showcase */
+    .preview-panel {
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .preview-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 4px;
+    }
+    .preview-panel-title {
+      font-size: 13px;
+      font-weight: 640;
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .preview-count {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--quiet);
+    }
+    .preview-open-link {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 7px;
+      background: var(--card-elevated);
+      color: var(--accent-text);
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--card-border);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .preview-open-link:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+    .preview-open-link svg { width: 11px; height: 11px; }
+
+    .mini-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .mini-jump {
+      width: 100%;
+      text-align: left;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--card-border);
+      background: var(--card-elevated);
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      transition: transform 160ms var(--ease-out), border-color 150ms ease, background 150ms ease;
+    }
+    .mini-jump .bb-ic {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      font-size: 11.5px;
+    }
+    .mini-jump .bb-ic svg { width: 15px; height: 15px; }
+    .mini-jump:hover {
+      transform: translateY(-1px);
+      border-color: var(--accent-border);
+    }
+    .mini-jump-arrow {
+      margin-left: auto;
+      color: var(--quiet);
+      display: inline-flex;
+      align-items: center;
+      transition: transform 160ms var(--ease-out), color 150ms ease;
+    }
+    .mini-jump:hover .mini-jump-arrow {
+      color: var(--accent-text);
+      transform: translateX(2px);
+    }
+    .mini-jump-arrow svg { width: 14px; height: 14px; }
+
+    .preview-panel-foot {
+      padding: 8px 4px 0;
+      border-top: 1px solid var(--card-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--quiet);
+    }
+
+    /* ==================== SHARED SCENE HEADER ==================== */
+    .scene-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 28px;
+      flex-wrap: wrap;
+    }
+    .scene-kicker {
+      font-size: 12.5px;
+      font-weight: 650;
+      color: var(--accent-text);
+      letter-spacing: 0.01em;
+      margin-bottom: 7px;
+    }
+    .scene-h2 {
+      font-size: clamp(26px, 3vw, 35px);
+      line-height: 1.18;
+      letter-spacing: -0.026em;
+      font-weight: 710;
+      text-wrap: balance;
+    }
+    .scene-sub {
+      font-size: 14.5px;
+      color: var(--muted);
+      margin-top: 9px;
+      max-width: 640px;
+      line-height: 1.64;
+    }
+
+    /* ==================== SCENE 1: CHROME MULTI-PROFILE ==================== */
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 0.88fr 1.12fr;
+      gap: 20px;
+      align-items: stretch;
+    }
+    .cmp-box {
+      border-radius: 16px;
+      padding: 24px;
+      border: 1px solid var(--card-border);
+      background: var(--card-bg);
+      display: flex;
+      flex-direction: column;
+    }
+    .cmp-box.is-win {
+      border-color: var(--accent-border);
+      background: var(--card-elevated);
+    }
+    .cmp-badge {
+      align-self: flex-start;
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 640;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+    .cmp-box.is-win .cmp-badge {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+    .dock-mock {
+      margin-top: auto;
+      padding: 18px 20px;
+      border-radius: 16px;
+      background: var(--card-elevated);
+      border: 1px solid var(--card-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .dock-ic {
+      width: 40px; height: 40px;
+      border-radius: 10px;
+      position: relative;
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .dock-ic::after {
+      content: "";
+      position: absolute;
+      bottom: -6px;
+      width: 4px; height: 4px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .profile-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .profile-row {
+      padding: 12px 14px;
+      border-radius: 11px;
+      border: 1px solid var(--card-border);
+      background: var(--card-bg);
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .profile-row.is-hi {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+    .prof-tag {
+      font-size: 11px;
+      font-weight: 580;
+      padding: 2.5px 8px;
+      border-radius: 6px;
+      background: var(--pill-bg);
+      color: var(--muted);
+      margin-left: auto;
+    }
+
+    /* ==================== SCENE 2: HORIZONTAL CARD PREVIEWS ==================== */
+    .showcase-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .preview-tile {
+      border-radius: 15px;
+      padding: 13px;
+      border: 1px solid var(--card-border);
+      background: var(--card-bg);
+      transition: transform 160ms var(--ease-out), border-color 150ms ease;
+    }
+    .preview-tile:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent-border);
+    }
+    .preview-tile.is-hi {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .preview-shot {
+      height: 158px;
+      border-radius: 10px;
+      background: var(--preview-bg);
+      padding: 11px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      position: relative;
+      overflow: hidden;
+    }
+    .shot-bar { display: flex; gap: 4.5px; align-items: center; }
+    .shot-dot { width: 5.5px; height: 5.5px; border-radius: 50%; }
+    .shot-line { height: 6px; border-radius: 3px; background: var(--ink); opacity: 0.14; }
+    .shot-line.is-accent { background: var(--accent); opacity: 0.42; }
+    .shot-split {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 0.3fr 0.7fr;
+      gap: 6px;
+      min-height: 0;
+    }
+    .shot-side {
+      border-radius: 6px;
+      background: var(--card-elevated);
+      border: 1px solid var(--card-border);
+      padding: 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .shot-block {
+      flex: 1;
+      border-radius: 6px;
+      background: var(--card-elevated);
+      border: 1px solid var(--card-border);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .shot-min {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 560;
+    }
+
+    /* ==================== SCENE 3: LIVE THEME PLAYGROUND ==================== */
+    .theme-cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 20px;
+    }
+    .theme-opt {
+      text-align: left;
+      padding: 22px;
+      border-radius: 16px;
+      border: 1.5px solid var(--card-border);
+      background: var(--card-bg);
+      transition: transform 150ms var(--ease-out), border-color 150ms ease, background 150ms ease;
+    }
+    .theme-opt:hover { transform: translateY(-2px); }
+    .theme-opt.is-selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .swatch-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 14px;
+    }
+    .swatch-dot {
+      width: 26px; height: 26px;
+      border-radius: 8px;
+      border: 1px solid rgba(128, 128, 128, 0.25);
+    }
+    .theme-default-pill {
+      margin-left: auto;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2.5px 8px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      color: var(--muted);
+    }
+    .theme-opt-title {
+      font-size: 15.5px;
+      font-weight: 660;
+      margin-bottom: 6px;
+    }
+    .theme-opt-desc {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.56;
+    }
+    .mode-switch-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border-radius: 14px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      flex-wrap: wrap;
+    }
+    .seg-control {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 9px;
+      background: var(--pill-bg);
+      gap: 2px;
+    }
+    .seg-btn {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 7px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 580;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+    }
+    .seg-btn svg { width: 13px; height: 13px; }
+    .seg-btn.is-active {
+      background: var(--card-elevated);
+      color: var(--ink);
+      font-weight: 640;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.10);
+    }
+
+    /* ==================== SCENE 4: PERFORMANCE & NATIVE CRAFT ==================== */
+    .perf-grid {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 20px;
+      align-items: stretch;
+    }
+    .bar-row { margin-top: 20px; }
+    .bar-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 580;
+      margin-bottom: 8px;
+    }
+    .bar-track {
+      height: 10px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+    .bar-fill.is-heavy { background: var(--quiet); opacity: 0.45; }
+    .spec-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .spec-item {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 13px;
+      line-height: 1.48;
+    }
+    .spec-check {
+      color: var(--good);
+      flex: 0 0 auto;
+      margin-top: 1px;
+      display: inline-flex;
+    }
+    .spec-check svg { width: 14px; height: 14px; }
+
+    /* ==================== ACCESSIBILITY MEDIA QUERIES (HIG Floor) ==================== */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      .topbar, .bb-drawer {
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        background: var(--window-bg);
+        border-color: var(--window-border);
+      }
+    }
+    @media (prefers-contrast: more) {
+      :root {
+        --card-border: rgba(128, 128, 128, 0.38);
+        --window-border: rgba(128, 128, 128, 0.48);
+        --glass-stroke: rgba(128, 128, 128, 0.48);
+      }
+    }
+
+    /* ==================== RESPONSIVE ADAPTATION ==================== */
+    @media (max-width: 860px) {
+      .workspace {
+        min-height: 0;
+        padding: 58px 16px 28px;
+        justify-content: flex-start;
+      }
+      .stage-window { min-height: 0; }
+      .hero-grid, .compare-grid, .perf-grid { grid-template-columns: 1fr; }
+      .showcase-grid, .theme-cards { grid-template-columns: 1fr; }
+      .bb-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tb-active-window, .tb-sep { display: none; }
+      .tb-chip span.hide-sm { display: none; }
+      .dock-mock { margin-top: 18px; }
+    }
+    @media (max-width: 520px) {
+      .topbar { padding: 0 10px; grid-template-columns: auto 1fr auto; gap: 6px; }
+      .tb-brand span { display: none; }
+      .hotzone { padding: 0 4px; }
+      .notch-pill { padding: 0 11px; font-size: 11.5px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .workspace { padding: 54px 12px 24px; }
+      .stage-body { padding: 24px 18px; }
+      .win-footer { padding: 0 10px; gap: 4px; }
+      .wf-dots { gap: 2px; }
+      .wf-dot { min-width: 14px; padding: 0 2px; }
+      .wf-dot.is-active .wf-dot-pip { width: 14px; }
+      .wf-nav-btn { padding: 0 6px; font-size: 11.5px; }
+      .stat-strip { grid-template-columns: 1fr; }
+      .bb-cards-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+
+  <!-- Functional Layer 1: macOS Menu Bar with Live BarBar Trigger -->
+  <header class="topbar" aria-label="BarBar top bar">
+    <div class="tb-left">
+      <a class="tb-brand" href="#overview" id="brandLink">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <defs><linearGradient id="bbLg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#338FFF"/><stop offset="100%" stop-color="#195CD9"/></linearGradient></defs>
+          <rect width="64" height="64" rx="15" fill="url(#bbLg)"/>
+          <rect x="16" y="17" width="32" height="8" rx="3" fill="#fff" opacity=".55"/>
+          <rect x="13" y="27" width="38" height="10" rx="3.5" fill="#fff" opacity=".82"/>
+          <rect x="10" y="39" width="44" height="12" rx="4" fill="#fff"/>
+        </svg>
+        <span>BarBar</span>
+      </a>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <span class="tb-active-window" id="topActiveLabel">BarBar</span>
+    </div>
+
+    <div class="hotzone" id="hotzone">
+      <button type="button" class="notch-pill" id="notchTrigger" aria-expanded="false" aria-controls="bbDrawer">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        <span id="hotzoneText"></span>
+        <svg class="pill-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4.5 6.5 8 10l3.5-3.5"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="tb-right">
+      <button type="button" class="tb-chip" id="btnLang" aria-label="Switch Language">EN</button>
+      <button type="button" class="tb-chip" id="btnMode" aria-label="Toggle Light or Dark Appearance"></button>
+      <a class="tb-chip" id="navGithub" href="#" target="_blank" rel="noreferrer">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.29-.01-1.04-.02-2.04-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49.99.11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.44 11.44 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.49 5.93.43.37.81 1.1.81 2.22 0 1.6-.02 2.89-.02 3.29 0 .32.22.7.83.58A12.01 12.01 0 0 0 24 12c0-6.63-5.37-12-12-12Z"/>
+        </svg>
+        <span class="hide-sm">GitHub</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- Functional Layer 2: Live 1:1 BarBar Switcher Panel -->
+  <div class="bb-drawer-wrap" id="bbDrawer" role="dialog" aria-label="BarBar Switcher">
+    <div class="bb-drawer">
+      <div class="bb-drawer-head">
+        <div class="bb-drawer-title" id="drawerHeading"></div>
+        <div class="bb-drawer-tools">
+          <button type="button" class="bb-pill-btn" id="drawerLayoutBtn"></button>
+          <button type="button" class="bb-pill-btn" id="drawerThemeBtn"></button>
+        </div>
+      </div>
+      <div id="drawerCards" class="bb-cards-list"></div>
+      <div class="bb-drawer-hint">
+        <span id="drawerHintLeft"></span>
+        <span id="drawerHintRight"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Content Layer: Centered Single-Screen macOS Window -->
+  <main class="workspace">
+    <section class="stage-window" aria-live="polite">
+      <div class="win-chrome">
+        <div class="traffic" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="win-title-pill" id="winTitlePill"></div>
+        <div class="win-chrome-right"></div>
+      </div>
+      <div class="stage-body" id="stageBody"></div>
+      <footer class="win-footer">
+        <div class="wf-left">
+          <button type="button" class="wf-nav-btn is-prev" id="wfPrev"></button>
+        </div>
+        <div class="wf-dots" id="wfDots" role="tablist" aria-label="Feature views"></div>
+        <div class="wf-right">
+          <button type="button" class="wf-nav-btn is-next" id="wfNext"></button>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    // =========================================================================
+    // Single-place GitHub repository configuration (update before publishing)
+    // =========================================================================
+    const SITE_CONFIG = {
+      repoUrl: "https://github.com/vince2wen/BarBar",
+      downloadUrl: "https://github.com/vince2wen/BarBar/releases/latest/download/BarBar.dmg"
+    };
+
+    // SF-Symbols-inspired clean inline SVGs
+    const ICONS = {
+      sun: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="3.5"/><path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M15.3 4.7l-1.1 1.1M5.8 14.2l-1.1 1.1"/></svg>`,
+      moon: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.2 12.6A6.5 6.5 0 0 1 7.4 3.8a6.5 6.5 0 1 0 8.8 8.8Z"/></svg>`,
+      grid: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg>`,
+      list: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h10"/></svg>`,
+      palette: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11"/></svg>`,
+      check: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-6.5"/></svg>`,
+      chevronLeft: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.8 4.2 6 8l3.8 3.8"/></svg>`,
+      chevronRight: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6.2 4.2 3.8 3.8-3.8 3.8"/></svg>`,
+      arrowUp: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7"/></svg>`,
+      apple: `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.33-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.29-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.26-2.15 3.81.03 3.05 2.68 4.06 2.71 4.07-.03.07-.43 1.44-1.41 2.8ZM13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.36 1.05-3.11Z"/></svg>`
+    };
+
+    const COPY = {
+      zh: {
+        hotzone: "悬停预览 BarBar",
+        hotzoneOpen: "点击卡片切换",
+        drawerTitle: "窗口切换  ·  5",
+        toGrid: "横向卡片",
+        toList: "列表模式",
+        themeCycle: { glass: "液态玻璃", ink: "刘海极简", warm: "暖纸炭黑" },
+        drawerHintLeft: "悬停屏幕顶部触发 · 不抢当前焦点",
+        drawerHintRight: "移出自动收起",
+        activeTag: "当前",
+        backToOverview: "返回概览",
+        scenes: [
+          {
+            id: "overview",
+            ic: "ic-barbar", icHtml: "B",
+            name: "BarBar · 概览",
+            sub: "顶部悬停展开，一秒直达目标窗口",
+            tab: "概览"
+          },
+          {
+            id: "chrome",
+            ic: "ic-chrome", icHtml: "",
+            name: "Chrome · Work / Personal",
+            sub: "多 Profile 按窗口展开，身份一目了然",
+            tab: "Chrome 多账号"
+          },
+          {
+            id: "cards",
+            ic: "ic-grid", icHtml: ICONS.grid,
+            name: "横向卡片 · 实时画面",
+            sub: "ScreenCaptureKit 窗口缩略图预览",
+            tab: "画面卡片"
+          },
+          {
+            id: "themes",
+            ic: "ic-theme", icHtml: ICONS.palette,
+            name: "三套原生主题 · 日夜自适应",
+            sub: "原生液态玻璃 / 刘海极简 / 暖纸炭黑",
+            tab: "主题换肤"
+          },
+          {
+            id: "native",
+            ic: "ic-perf", icHtml: "15M",
+            name: "15 MB 原生轻量与定制",
+            sub: "零泄漏 · 多屏多选 · 毫秒级手势调节",
+            tab: "性能与定制"
+          }
+        ],
+        heroTitle: "别再低头翻程序坞。<br>移至顶部，一秒直达窗口。",
+        heroLead: "专为多 Chrome 账号、IDE 与高频工具打造的 macOS 顶部切窗器。鼠标移至屏幕顶部中央瞬间展开，不抢焦点，点一下直接切回原屏对应窗口。",
+        dlBtn: "下载 macOS 版",
+        ghBtn: "查看源码",
+        sysNote: "macOS 14+ · Apple Silicon & Intel · 原生 Objective-C · 常驻约 15 MB",
+        stats: [
+          { val: "15 MB", lbl: "实测常驻内存 · 0 Leaks" },
+          { val: "1 Click", lbl: "精准直达指定 Chrome 窗口" },
+          { val: "0 ms", lbl: "热区预读 · 已关窗口不闪现" }
+        ],
+        previewTitle: "核心能力",
+        previewCount: "4 项特性",
+        previewOpen: "展开面板",
+        previewFootLeft: "悬停屏幕顶部即可唤出",
+        previewFootRight: "macOS 14+",
+
+        chromeKicker: "Chrome 多账号",
+        chromeTitle: "添加一次 Chrome，所有 Profile 窗口自动标清身份。",
+        chromeSub: "工作号、个人号、调研号开了一堆 Chrome 窗口？原生程序坞只给一个图标。BarBar 自动识别每扇窗口的 Profile 名称与网页标题，新开自动出现，关闭自动移除。",
+        dockBadBadge: "传统程序坞",
+        dockBadDesc: "底部只有一个 Chrome 图标，每次都要低头找图标、右键或长按，再从相似标题里猜哪一扇是工作窗口。",
+        dockGoodBadge: "BarBar",
+        dockGoodDesc: "悬停顶部直接看到 Profile 名与当前页面标题，点哪扇回哪扇，顺手还原最小化窗口。",
+
+        cardsKicker: "双布局视图",
+        cardsTitle: "列表极速扫视，横向卡片一眼看清画面。",
+        cardsSub: "面板右上角一键切换布局。横向模式通过官方 ScreenCaptureKit 异步抓取真实窗口画面，多卡自动换行一眼看全；最小化或未开录屏权限时优雅降级为大图标。",
+        cardsOpenGrid: "预览横向卡片",
+        minimizedLbl: "已最小化 · 点击自动还原",
+
+        themesKicker: "外观与主题",
+        themesTitle: "三套原生打磨主题，日间夜间随系统切换。",
+        themesSub: "原生液态玻璃、刘海一体极简、暖纸炭黑，日间与夜间外观各自独立调校。点击下方卡片即可实时预览质感。",
+        defaultBadge: "默认",
+        themeList: [
+          { key: "glass", title: "原生液态玻璃", isDefault: true, desc: "贴近 macOS 控制中心质感，叠层防透灰，日间清透亮白、夜间深邃克制。", sw: ["#FFFFFF", "#1C1C1E", "#0071E3"] },
+          { key: "ink", title: "刘海一体极简", isDefault: false, desc: "高对比实感工具风，夜间与 MacBook 刘海自然衔接，在复杂桌面背景上依然清晰。", sw: ["#F4F4F6", "#141418", "#1D4ED8"] },
+          { key: "warm", title: "暖纸 & 炭黑", isDefault: false, desc: "柔和米白搭配暖炭黑与琥珀点缀，高频切窗与长时间阅读眼睛更轻松。", sw: ["#FFFDF9", "#1D1C1A", "#B45309"] }
+        ],
+        modeLabel: "外观模式",
+        lightLbl: "日间",
+        darkLbl: "夜间",
+
+        perfKicker: "原生工程",
+        perfTitle: "纯原生 Objective-C 打造，轻到几乎感觉不到存在。",
+        perfSub: "没有 Electron 壳子，没有后台高频轮询。空闲 25 秒自动回收预览缓存，经 leaks 与 footprint 实测稳定 15 MB、零内存泄漏。",
+        barTitle: "实测常驻内存对比（越低越轻）",
+        bars: [
+          { name: "BarBar（原生 Objective-C + AppKit）", val: "15 MB · 0 Leaks", pct: 11, heavy: false },
+          { name: "常见多窗口工具（常驻预览缓存）", val: "~80–120 MB", pct: 58, heavy: true },
+          { name: "Electron 类桌面效率工具", val: "~180–300 MB", pct: 100, heavy: true }
+        ],
+        specs: [
+          "多显示器自由勾选：所有屏幕跟随鼠标，或只启用指定屏幕",
+          "列表与横向卡片各自独立设置「小 / 中 / 大 / 自定义宽高」",
+          "4 项毫秒时间可调：悬停触发延迟、展开动画、移出延迟、收起动画",
+          "自定义主副文字大小（10–22 pt），卡片行高等比自适应不裁切",
+          "内置权限引导窗：直达系统设置，并支持直接拖动 BarBar.app 授权",
+          "内置简体中文与 English 切换，默认跟随系统语言"
+        ]
+      },
+      en: {
+        hotzone: "Preview BarBar",
+        hotzoneOpen: "Select a window",
+        drawerTitle: "Windows  ·  5",
+        toGrid: "Cards",
+        toList: "List",
+        themeCycle: { glass: "Native Glass", ink: "Notch Ink", warm: "Warm Paper" },
+        drawerHintLeft: "Hover top-center to unfold · Non-activating",
+        drawerHintRight: "Move out to hide",
+        activeTag: "Active",
+        backToOverview: "Back to Overview",
+        scenes: [
+          {
+            id: "overview",
+            ic: "ic-barbar", icHtml: "B",
+            name: "BarBar · Overview",
+            sub: "Hover at the top edge, land on the exact window",
+            tab: "Overview"
+          },
+          {
+            id: "chrome",
+            ic: "ic-chrome", icHtml: "",
+            name: "Chrome · Work / Personal",
+            sub: "Every profile window on its own card",
+            tab: "Chrome Profiles"
+          },
+          {
+            id: "cards",
+            ic: "ic-grid", icHtml: ICONS.grid,
+            name: "Card Mode · Live Previews",
+            sub: "Live ScreenCaptureKit window thumbnails",
+            tab: "Card Previews"
+          },
+          {
+            id: "themes",
+            ic: "ic-theme", icHtml: ICONS.palette,
+            name: "Three Themes · Light & Dark",
+            sub: "Native Glass · Notch Ink · Warm Paper",
+            tab: "Themes"
+          },
+          {
+            id: "native",
+            ic: "ic-perf", icHtml: "15M",
+            name: "15 MB Native & Configurable",
+            sub: "Zero leaks · Multi-display · Custom timing",
+            tab: "Native & Specs"
+          }
+        ],
+        heroTitle: "Stop hunting in the Dock.<br>Hover top, jump right in.",
+        heroLead: "A native macOS top-edge window switcher built for multi-profile Chrome, IDEs, and daily tools. Hover top-center to unfold without stealing focus, then click once to raise the exact window on its own display.",
+        dlBtn: "Download for macOS",
+        ghBtn: "View Source",
+        sysNote: "macOS 14+ · Apple Silicon & Intel · Native Objective-C · ~15 MB memory",
+        stats: [
+          { val: "15 MB", lbl: "Measured RAM · 0 leaks" },
+          { val: "1 Click", lbl: "Any Chrome profile window" },
+          { val: "0 ms", lbl: "Hotzone prefetch · no flash" }
+        ],
+        previewTitle: "Highlights",
+        previewCount: "4 features",
+        previewOpen: "Open Switcher",
+        previewFootLeft: "Unfolds smoothly from the top edge",
+        previewFootRight: "macOS 14+",
+
+        chromeKicker: "Chrome Profiles",
+        chromeTitle: "Add Chrome once. Every profile window labels itself.",
+        chromeSub: "Running Work, Personal, and Research Chrome windows at once? The macOS Dock hides them behind one icon. BarBar reads each window's profile name and title automatically.",
+        dockBadBadge: "macOS Dock",
+        dockBadDesc: "One Chrome icon at the bottom of your screen. Look down, right-click or use Exposé, and hunt through lookalike windows.",
+        dockGoodBadge: "BarBar",
+        dockGoodDesc: "Hover at the top edge to see Profile and page title immediately. Click once to focus or unminimize that exact window.",
+
+        cardsKicker: "Dual Layout",
+        cardsTitle: "Compact list for speed. Horizontal cards for visual recall.",
+        cardsSub: "Switch layouts with one click in the panel header. Card mode captures crisp live thumbnails via ScreenCaptureKit in a clean grid, with graceful icon fallback for minimized windows.",
+        cardsOpenGrid: "Preview Card Mode",
+        minimizedLbl: "Minimized · Restores on click",
+
+        themesKicker: "Appearance",
+        themesTitle: "Three crafted macOS themes. Automatic Light & Dark.",
+        themesSub: "Native Glass, Notch Ink, and Warm Paper — each tuned separately for Light and Dark appearances. Select any theme below to preview live.",
+        defaultBadge: "Default",
+        themeList: [
+          { key: "glass", title: "Native Glass", isDefault: true, desc: "Inspired by macOS Control Center — crisp tinted frosted glass that stays legible over any wallpaper.", sw: ["#FFFFFF", "#1C1C1E", "#0071E3"] },
+          { key: "ink", title: "Notch Ink", isDefault: false, desc: "High-contrast utilitarian craft that blends cleanly into the MacBook notch at night.", sw: ["#F4F4F6", "#141418", "#1D4ED8"] },
+          { key: "warm", title: "Warm Paper & Zinc", isDefault: false, desc: "Soft warm paper and charcoal with amber accents for comfortable all-day switching.", sw: ["#FFFDF9", "#1D1C1A", "#B45309"] }
+        ],
+        modeLabel: "Appearance",
+        lightLbl: "Light",
+        darkLbl: "Dark",
+
+        perfKicker: "Native Engineering",
+        perfTitle: "Pure Objective-C. Light enough to forget it's running.",
+        perfSub: "No Electron runtime, no idle background polling. Preview caches auto-evict after 25s idle — verified with macOS footprint and leaks at 15 MB and 0 leaked bytes.",
+        barTitle: "Measured Memory Footprint (Lower is Better)",
+        bars: [
+          { name: "BarBar (Native Objective-C + AppKit)", val: "15 MB · 0 Leaks", pct: 11, heavy: false },
+          { name: "Typical Window Switchers (always-on caches)", val: "~80–120 MB", pct: 58, heavy: true },
+          { name: "Electron Desktop Utilities", val: "~180–300 MB", pct: 100, heavy: true }
+        ],
+        specs: [
+          "Multi-display control: follow pointer across all screens, or pick specific monitors",
+          "Independent sizing for List and Horizontal Cards (S / M / L / Custom)",
+          "Fine-tune 4 timings in ms: hover delay, expand, hide delay, collapse",
+          "Custom typography scale (10–22 pt) with automatic card height adaptation",
+          "Built-in permission guide: direct System Settings links + drag-and-drop BarBar card",
+          "Built-in Chinese & English switching, following macOS by default"
+        ]
+      }
+    };
+
+    const qp = new URLSearchParams(window.location.search);
+    const validThemes = ["glass", "ink", "warm"];
+    const validScenes = ["overview", "chrome", "cards", "themes", "native"];
+    const state = {
+      lang: ["zh", "en"].includes(qp.get("lang"))
+        ? qp.get("lang")
+        : ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en"),
+      theme: validThemes.includes(qp.get("theme")) ? qp.get("theme") : "glass",
+      mode: ["light", "dark"].includes(qp.get("mode"))
+        ? qp.get("mode")
+        : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+      scene: validScenes.includes(qp.get("scene")) ? qp.get("scene") : "overview",
+      drawerOpen: false,
+      drawerGrid: false
+    };
+
+    let hideTimer = null;
+    const htmlEl = document.documentElement;
+    const drawerWrap = document.getElementById("bbDrawer");
+    const notchTrigger = document.getElementById("notchTrigger");
+    const hotzone = document.getElementById("hotzone");
+
+    function t() { return COPY[state.lang]; }
+
+    function applyRootAttrs() {
+      htmlEl.lang = state.lang === "zh" ? "zh-CN" : "en";
+      htmlEl.dataset.theme = state.theme;
+      htmlEl.dataset.mode = state.mode;
+      document.getElementById("btnLang").textContent = state.lang === "zh" ? "EN" : "中文";
+      document.getElementById("btnMode").innerHTML = state.mode === "dark" ? ICONS.moon : ICONS.sun;
+      document.getElementById("navGithub").href = SITE_CONFIG.repoUrl;
+    }
+
+    function openDrawer(forceGrid) {
+      clearTimeout(hideTimer);
+      if (typeof forceGrid === "boolean") state.drawerGrid = forceGrid;
+      state.drawerOpen = true;
+      renderDrawer();
+    }
+
+    function scheduleCloseDrawer(delay = 260) {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        state.drawerOpen = false;
+        renderDrawer();
+      }, delay);
+    }
+
+    function closeDrawerNow() {
+      clearTimeout(hideTimer);
+      state.drawerOpen = false;
+      renderDrawer();
+    }
+
+    function setScene(id) {
+      state.scene = id;
+      closeDrawerNow();
+      renderAll();
+    }
+
+    function renderDrawer() {
+      const c = t();
+      drawerWrap.classList.toggle("is-open", state.drawerOpen);
+      drawerWrap.classList.toggle("is-grid", state.drawerGrid);
+      notchTrigger.classList.toggle("is-open", state.drawerOpen);
+      notchTrigger.setAttribute("aria-expanded", String(state.drawerOpen));
+      document.getElementById("hotzoneText").textContent = state.drawerOpen ? c.hotzoneOpen : c.hotzone;
+      document.getElementById("drawerHeading").textContent = c.drawerTitle;
+      document.getElementById("drawerLayoutBtn").innerHTML = state.drawerGrid
+        ? `${ICONS.list}<span>${c.toList}</span>`
+        : `${ICONS.grid}<span>${c.toGrid}</span>`;
+      document.getElementById("drawerThemeBtn").innerHTML = `${ICONS.palette}<span>${c.themeCycle[state.theme]}</span>`;
+      document.getElementById("drawerHintLeft").textContent = c.drawerHintLeft;
+      document.getElementById("drawerHintRight").textContent = c.drawerHintRight;
+
+      const listEl = document.getElementById("drawerCards");
+      listEl.className = state.drawerGrid ? "bb-cards-grid" : "bb-cards-list";
+      listEl.innerHTML = c.scenes.map(sc => {
+        const active = sc.id === state.scene;
+        return `
+          <button type="button" class="bb-card ${active ? "is-active" : ""}" data-scene="${sc.id}">
+            <div class="bb-thumb" aria-hidden="true">
+              <div class="shot-bar">
+                <span class="shot-dot" style="background:#ff5f57"></span>
+                <span class="shot-dot" style="background:#febc2e"></span>
+                <span class="shot-dot" style="background:#28c840"></span>
+              </div>
+              <div class="shot-line" style="width:68%"></div>
+              <div class="shot-line" style="width:88%;opacity:0.09"></div>
+              <div class="shot-line" style="width:52%;opacity:0.08"></div>
+              ${active ? `<span class="bb-thumb-tag">${c.activeTag}</span>` : ""}
+            </div>
+            <div class="bb-card-foot">
+              <span class="bb-ic ${sc.ic}">${sc.icHtml}</span>
+              <div class="bb-meta">
+                <div class="bb-name">${sc.name}</div>
+                <div class="bb-sub">${sc.sub}</div>
+              </div>
+              ${active ? `<span class="bb-active-tag">${c.activeTag}</span>` : ""}
+            </div>
+          </button>
+        `;
+      }).join("");
+
+      listEl.querySelectorAll(".bb-card").forEach(btn => {
+        btn.addEventListener("click", () => setScene(btn.dataset.scene));
+      });
+    }
+
+    function renderStage() {
+      const c = t();
+      const activeScene = c.scenes.find(s => s.id === state.scene) || c.scenes[0];
+      document.getElementById("topActiveLabel").textContent = activeScene.name;
+      document.getElementById("winTitlePill").innerHTML = `<span class="bb-ic ${activeScene.ic}" style="width:18px;height:18px;border-radius:5px;font-size:9px">${activeScene.icHtml}</span><span>${activeScene.name}</span>`;
+
+      renderWinFooter();
+
+      const body = document.getElementById("stageBody");
+      if (state.scene === "overview") {
+        body.innerHTML = `
+          <div class="hero-grid">
+            <div>
+              <h1>${c.heroTitle}</h1>
+              <p class="lead">${c.heroLead}</p>
+              <div class="cta-row">
+                <a class="btn btn-primary" href="${SITE_CONFIG.downloadUrl}" target="_blank" rel="noreferrer">
+                  ${ICONS.apple}
+                  <span>${c.dlBtn}</span>
+                </a>
+                <a class="btn btn-secondary" href="${SITE_CONFIG.repoUrl}" target="_blank" rel="noreferrer">
+                  <span>${c.ghBtn}</span>
+                </a>
+              </div>
+              <p class="sys-note">${c.sysNote}</p>
+              <div class="stat-strip">
+                ${c.stats.map(st => `
+                  <div class="stat-box">
+                    <div class="stat-val">${st.val}</div>
+                    <div class="stat-lbl">${st.lbl}</div>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+
+            <div class="preview-panel">
+              <div class="preview-panel-head">
+                <div class="preview-panel-title">
+                  <span>${c.previewTitle}</span>
+                  <span class="preview-count">${c.previewCount}</span>
+                </div>
+                <button type="button" class="preview-open-link" id="inlineOpenBarBar">
+                  <span>${c.previewOpen}</span>
+                  ${ICONS.arrowUp}
+                </button>
+              </div>
+              <div class="mini-stack">
+                ${c.scenes.slice(1).map(sc => `
+                  <button type="button" class="mini-jump" data-jump="${sc.id}">
+                    <span class="bb-ic ${sc.ic}">${sc.icHtml}</span>
+                    <div class="bb-meta">
+                      <div class="bb-name">${sc.name}</div>
+                      <div class="bb-sub">${sc.sub}</div>
+                    </div>
+                    <span class="mini-jump-arrow">${ICONS.chevronRight}</span>
+                  </button>
+                `).join("")}
+              </div>
+              <div class="preview-panel-foot">
+                <span>${c.previewFootLeft}</span>
+                <span>${c.previewFootRight}</span>
+              </div>
+            </div>
+          </div>
+        `;
+        document.getElementById("inlineOpenBarBar").addEventListener("click", () => openDrawer());
+        body.querySelectorAll("[data-jump]").forEach(b => b.addEventListener("click", () => setScene(b.dataset.jump)));
+      } else if (state.scene === "chrome") {
+        body.innerHTML = `
+          <div class="scene-head">
+            <div>
+              <div class="scene-kicker">${c.chromeKicker}</div>
+              <h2 class="scene-h2">${c.chromeTitle}</h2>
+              <p class="scene-sub">${c.chromeSub}</p>
+            </div>
+          </div>
+          <div class="compare-grid">
+            <div class="cmp-box">
+              <span class="cmp-badge">${c.dockBadBadge}</span>
+              <p style="font-size:13.5px;color:var(--muted);line-height:1.62">${c.dockBadDesc}</p>
+              <div class="dock-mock" aria-hidden="true">
+                <span class="dock-ic ic-chrome"></span>
+                <span class="dock-ic ic-t3">T3</span>
+                <span class="dock-ic ic-orca">O</span>
+                <span class="dock-ic ic-gs">G</span>
+                <span class="dock-ic" style="background:#52525b">…</span>
+              </div>
+            </div>
+            <div class="cmp-box is-win">
+              <span class="cmp-badge">${c.dockGoodBadge}</span>
+              <p style="font-size:13.5px;color:var(--muted);line-height:1.62">${c.dockGoodDesc}</p>
+              <div class="profile-cards">
+                <div class="profile-row is-hi">
+                  <span class="bb-ic ic-chrome"></span>
+                  <div class="bb-meta">
+                    <div class="bb-name">Work</div>
+                    <div class="bb-sub">Pull Requests · barbar/main</div>
+                  </div>
+                  <span class="bb-active-tag">${c.activeTag}</span>
+                </div>
+                <div class="profile-row">
+                  <span class="bb-ic ic-chrome"></span>
+                  <div class="bb-meta">
+                    <div class="bb-name">Personal</div>
+                    <div class="bb-sub">Home / X · Research tabs</div>
+                  </div>
+                  <span class="prof-tag">Profile 2</span>
+                </div>
+                <div class="profile-row">
+                  <span class="bb-ic ic-chrome"></span>
+                  <div class="bb-meta">
+                    <div class="bb-name">Design</div>
+                    <div class="bb-sub">Figma · BarBar Specs</div>
+                  </div>
+                  <span class="prof-tag">Profile 3</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.scene === "cards") {
+        body.innerHTML = `
+          <div class="scene-head">
+            <div>
+              <div class="scene-kicker">${c.cardsKicker}</div>
+              <h2 class="scene-h2">${c.cardsTitle}</h2>
+              <p class="scene-sub">${c.cardsSub}</p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="openGridDemoBtn">
+              ${ICONS.grid}
+              <span>${c.cardsOpenGrid}</span>
+            </button>
+          </div>
+          <div class="showcase-grid">
+            <div class="preview-tile is-hi">
+              <div class="preview-shot">
+                <div class="shot-bar"><span class="shot-dot" style="background:#ff5f57"></span><span class="shot-dot" style="background:#febc2e"></span><span class="shot-dot" style="background:#28c840"></span></div>
+                <div class="shot-split">
+                  <div class="shot-side">
+                    <div class="shot-line is-accent" style="width:82%"></div>
+                    <div class="shot-line" style="width:68%"></div>
+                    <div class="shot-line" style="width:76%"></div>
+                    <div class="shot-line" style="width:54%"></div>
+                  </div>
+                  <div class="shot-block">
+                    <div class="shot-line is-accent" style="width:46%"></div>
+                    <div class="shot-line" style="width:92%"></div>
+                    <div class="shot-line" style="width:74%"></div>
+                    <div class="shot-line" style="width:84%"></div>
+                    <div class="shot-line" style="width:62%"></div>
+                  </div>
+                </div>
+                <span class="bb-thumb-tag">${c.activeTag}</span>
+              </div>
+              <div class="bb-card-foot">
+                <span class="bb-ic ic-t3">T3</span>
+                <div class="bb-meta"><div class="bb-name">T3 Code</div><div class="bb-sub">barbar / Sources/main.m</div></div>
+              </div>
+            </div>
+            <div class="preview-tile">
+              <div class="preview-shot">
+                <div class="shot-bar"><span class="shot-dot" style="background:#ff5f57"></span><span class="shot-dot" style="background:#febc2e"></span><span class="shot-dot" style="background:#28c840"></span></div>
+                <div class="shot-block">
+                  <div class="shot-line is-accent" style="width:40%"></div>
+                  <div class="shot-line" style="width:84%"></div>
+                  <div class="shot-line" style="width:62%"></div>
+                  <div class="shot-line" style="width:90%"></div>
+                  <div class="shot-line" style="width:52%"></div>
+                </div>
+              </div>
+              <div class="bb-card-foot">
+                <span class="bb-ic ic-chrome"></span>
+                <div class="bb-meta"><div class="bb-name">Work</div><div class="bb-sub">GitHub · Releases</div></div>
+              </div>
+            </div>
+            <div class="preview-tile">
+              <div class="preview-shot">
+                <div class="shot-min">
+                  <span class="bb-ic ic-orca" style="width:36px;height:36px;border-radius:10px;font-size:15px">O</span>
+                  <span>${c.minimizedLbl}</span>
+                </div>
+              </div>
+              <div class="bb-card-foot">
+                <span class="bb-ic ic-orca">O</span>
+                <div class="bb-meta"><div class="bb-name">Orca</div><div class="bb-sub">${c.minimizedLbl}</div></div>
+              </div>
+            </div>
+          </div>
+        `;
+        document.getElementById("openGridDemoBtn").addEventListener("click", () => openDrawer(true));
+      } else if (state.scene === "themes") {
+        body.innerHTML = `
+          <div class="scene-head">
+            <div>
+              <div class="scene-kicker">${c.themesKicker}</div>
+              <h2 class="scene-h2">${c.themesTitle}</h2>
+              <p class="scene-sub">${c.themesSub}</p>
+            </div>
+          </div>
+          <div class="theme-cards">
+            ${c.themeList.map(th => `
+              <button type="button" class="theme-opt ${state.theme === th.key ? "is-selected" : ""}" data-pick-theme="${th.key}">
+                <div class="swatch-row">
+                  ${th.sw.map(hex => `<span class="swatch-dot" style="background:${hex}"></span>`).join("")}
+                  ${th.isDefault ? `<span class="theme-default-pill">${c.defaultBadge}</span>` : ""}
+                </div>
+                <div class="theme-opt-title">${th.title}</div>
+                <div class="theme-opt-desc">${th.desc}</div>
+              </button>
+            `).join("")}
+          </div>
+          <div class="mode-switch-bar">
+            <span style="font-size:13px;font-weight:620">${c.modeLabel}</span>
+            <div class="seg-control" role="group" aria-label="${c.modeLabel}">
+              <button type="button" class="seg-btn ${state.mode === "light" ? "is-active" : ""}" id="pickLight">${ICONS.sun}<span>${c.lightLbl}</span></button>
+              <button type="button" class="seg-btn ${state.mode === "dark" ? "is-active" : ""}" id="pickDark">${ICONS.moon}<span>${c.darkLbl}</span></button>
+            </div>
+          </div>
+        `;
+        body.querySelectorAll("[data-pick-theme]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            state.theme = btn.dataset.pickTheme;
+            renderAll();
+          });
+        });
+        document.getElementById("pickLight").addEventListener("click", () => { state.mode = "light"; renderAll(); });
+        document.getElementById("pickDark").addEventListener("click", () => { state.mode = "dark"; renderAll(); });
+      } else {
+        body.innerHTML = `
+          <div class="scene-head">
+            <div>
+              <div class="scene-kicker">${c.perfKicker}</div>
+              <h2 class="scene-h2">${c.perfTitle}</h2>
+              <p class="scene-sub">${c.perfSub}</p>
+            </div>
+          </div>
+          <div class="perf-grid">
+            <div class="cmp-box is-win">
+              <div style="font-size:13px;font-weight:660">${c.barTitle}</div>
+              ${c.bars.map(b => `
+                <div class="bar-row">
+                  <div class="bar-head"><span>${b.name}</span><span style="font-family:var(--font-mono);color:${b.heavy ? "var(--muted)" : "var(--accent-text)"}">${b.val}</span></div>
+                  <div class="bar-track"><div class="bar-fill ${b.heavy ? "is-heavy" : ""}" style="width:${b.pct}%"></div></div>
+                </div>
+              `).join("")}
+            </div>
+            <div class="spec-list">
+              ${c.specs.map(sp => `
+                <div class="spec-item"><span class="spec-check">${ICONS.check}</span><span>${sp}</span></div>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    function renderWinFooter() {
+      const c = t();
+      const idx = Math.max(0, c.scenes.findIndex(s => s.id === state.scene));
+      const prevBtn = document.getElementById("wfPrev");
+      const nextBtn = document.getElementById("wfNext");
+      const dotsEl = document.getElementById("wfDots");
+
+      if (idx > 0) {
+        const prev = c.scenes[idx - 1];
+        prevBtn.classList.remove("is-hidden");
+        prevBtn.innerHTML = `${ICONS.chevronLeft}<span>${prev.tab}</span>`;
+        prevBtn.onclick = () => setScene(prev.id);
+      } else {
+        prevBtn.classList.add("is-hidden");
+        prevBtn.innerHTML = "";
+        prevBtn.onclick = null;
+      }
+
+      if (idx < c.scenes.length - 1) {
+        const next = c.scenes[idx + 1];
+        nextBtn.innerHTML = `<span>${next.tab}</span>${ICONS.chevronRight}`;
+        nextBtn.onclick = () => setScene(next.id);
+      } else {
+        nextBtn.innerHTML = `<span>${c.backToOverview}</span>${ICONS.chevronRight}`;
+        nextBtn.onclick = () => setScene(c.scenes[0].id);
+      }
+
+      dotsEl.innerHTML = c.scenes.map(sc => {
+        const active = sc.id === state.scene;
+        return `
+          <button
+            type="button"
+            class="wf-dot ${active ? "is-active" : ""}"
+            role="tab"
+            aria-selected="${active}"
+            aria-label="${sc.tab}"
+            title="${sc.tab}"
+            data-dot="${sc.id}"
+          ><span class="wf-dot-pip" aria-hidden="true"></span></button>
+        `;
+      }).join("");
+      dotsEl.querySelectorAll("[data-dot]").forEach(btn => {
+        btn.addEventListener("click", () => setScene(btn.dataset.dot));
+      });
+    }
+
+    function renderAll() {
+      applyRootAttrs();
+      renderDrawer();
+      renderStage();
+    }
+
+    hotzone.addEventListener("mouseenter", () => openDrawer());
+    hotzone.addEventListener("mouseleave", () => scheduleCloseDrawer(280));
+    drawerWrap.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+    drawerWrap.addEventListener("mouseleave", () => scheduleCloseDrawer(260));
+    notchTrigger.addEventListener("click", () => {
+      if (state.drawerOpen) closeDrawerNow();
+      else openDrawer();
+    });
+
+    document.getElementById("drawerLayoutBtn").addEventListener("click", () => {
+      state.drawerGrid = !state.drawerGrid;
+      renderDrawer();
+    });
+    document.getElementById("drawerThemeBtn").addEventListener("click", () => {
+      const order = ["glass", "ink", "warm"];
+      state.theme = order[(order.indexOf(state.theme) + 1) % order.length];
+      renderAll();
+    });
+
+    document.getElementById("btnLang").addEventListener("click", () => {
+      state.lang = state.lang === "zh" ? "en" : "zh";
+      renderAll();
+    });
+    document.getElementById("btnMode").addEventListener("click", () => {
+      state.mode = state.mode === "dark" ? "light" : "dark";
+      renderAll();
+    });
+    document.getElementById("brandLink").addEventListener("click", (e) => {
+      e.preventDefault();
+      setScene("overview");
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && state.drawerOpen) { closeDrawerNow(); return; }
+      const scenes = COPY.zh.scenes;
+      const cur = Math.max(0, scenes.findIndex(s => s.id === state.scene));
+      if (e.key === "ArrowRight" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        setScene(scenes[(cur + 1) % scenes.length].id);
+        return;
+      }
+      if (e.key === "ArrowLeft" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        setScene(scenes[(cur - 1 + scenes.length) % scenes.length].id);
+        return;
+      }
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < scenes.length) {
+        setScene(scenes[idx].id);
+      }
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
