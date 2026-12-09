@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="glass" data-mode="light">
+<html lang="en" data-theme="ink" data-mode="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1744,13 +1744,9 @@
     const validThemes = ["glass", "ink", "warm"];
     const validScenes = ["overview", "chrome", "cards", "themes", "native"];
     const state = {
-      lang: ["zh", "en"].includes(qp.get("lang"))
-        ? qp.get("lang")
-        : ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en"),
-      theme: validThemes.includes(qp.get("theme")) ? qp.get("theme") : "glass",
-      mode: ["light", "dark"].includes(qp.get("mode"))
-        ? qp.get("mode")
-        : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+      lang: ["zh", "en"].includes(qp.get("lang")) ? qp.get("lang") : "en",
+      theme: validThemes.includes(qp.get("theme")) ? qp.get("theme") : "ink",
+      mode: ["light", "dark"].includes(qp.get("mode")) ? qp.get("mode") : "dark",
       scene: validScenes.includes(qp.get("scene")) ? qp.get("scene") : "overview",
       drawerOpen: false,
       drawerGrid: false
