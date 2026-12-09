@@ -136,6 +136,9 @@ NSArray<BBDisplayOption *> *BBCurrentDisplayOptions(void);
 @property(nonatomic, assign) BBLanguage language;
 - (BOOL)isChinese;
 
+// GitHub Star footer prompt visibility
+@property(nonatomic, assign) BOOL hideGitHubStarPrompt;
+
 @end
 
 // NotchNotes-style modal dialogs for custom inputs

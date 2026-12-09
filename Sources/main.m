@@ -29,6 +29,112 @@
 @implementation BBHotZone
 @end
 
+@interface BBCloseButton : NSView
+@property(nonatomic, weak) id target;
+@property(nonatomic, assign) SEL action;
+@property(nonatomic, strong) BBThemePalette *palette;
+@property(nonatomic, assign) BOOL overThumbnail;
+@property(nonatomic, assign) BOOL enabled;
+@end
+
+@implementation BBCloseButton {
+    NSImageView *_iconView;
+    NSTrackingArea *_tracking;
+    BOOL _hovered;
+    BOOL _pressed;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    _enabled = YES;
+    self.wantsLayer = YES;
+    self.layer.cornerRadius = frame.size.height / 2.0;
+    self.layer.masksToBounds = YES;
+
+    _iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(round((frame.size.width - 11.0) / 2.0),
+                                                              round((frame.size.height - 11.0) / 2.0),
+                                                              11.0, 11.0)];
+    NSImage *img = [NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:@"Close"];
+    NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:9.0 weight:NSFontWeightBold];
+    _iconView.image = [img imageWithSymbolConfiguration:cfg];
+    _iconView.imageScaling = NSImageScaleProportionallyDown;
+    [self addSubview:_iconView];
+    [self updateAppearance];
+    return self;
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { (void)event; return YES; }
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_tracking) [self removeTrackingArea:_tracking];
+    _tracking = [[NSTrackingArea alloc] initWithRect:self.bounds
+                                             options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                               owner:self
+                                            userInfo:nil];
+    [self addTrackingArea:_tracking];
+}
+
+- (void)updateAppearance {
+    BBThemePalette *p = _palette ?: [BBSettingsStore.sharedStore resolvedPalette];
+    if (_pressed) {
+        self.layer.backgroundColor = [NSColor colorWithSRGBRed:0.86 green:0.18 blue:0.15 alpha:0.96].CGColor;
+        self.layer.borderWidth = 0;
+        _iconView.contentTintColor = NSColor.whiteColor;
+    } else if (_hovered) {
+        self.layer.backgroundColor = [NSColor colorWithSRGBRed:1.00 green:0.27 blue:0.23 alpha:0.90].CGColor;
+        self.layer.borderWidth = 0;
+        _iconView.contentTintColor = NSColor.whiteColor;
+    } else if (_overThumbnail) {
+        self.layer.backgroundColor = [NSColor colorWithSRGBRed:0.08 green:0.08 blue:0.10 alpha:0.68].CGColor;
+        self.layer.borderWidth = 0.75;
+        self.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.24].CGColor;
+        _iconView.contentTintColor = [NSColor colorWithWhite:1.0 alpha:0.92];
+    } else {
+        self.layer.backgroundColor = p.pillBackground.CGColor;
+        self.layer.borderWidth = 0.5;
+        self.layer.borderColor = p.cardBorder.CGColor;
+        _iconView.contentTintColor = p.secondaryText;
+    }
+}
+
+- (void)setPalette:(BBThemePalette *)palette {
+    _palette = palette;
+    [self updateAppearance];
+}
+
+- (void)setOverThumbnail:(BOOL)overThumbnail {
+    _overThumbnail = overThumbnail;
+    [self updateAppearance];
+}
+
+- (void)mouseEntered:(NSEvent *)event { (void)event; _hovered = YES; [self updateAppearance]; }
+- (void)mouseExited:(NSEvent *)event { (void)event; _hovered = NO; _pressed = NO; [self updateAppearance]; }
+
+- (void)mouseDown:(NSEvent *)event {
+    (void)event;
+    if (!_enabled) return;
+    _pressed = YES;
+    [self updateAppearance];
+}
+
+- (void)mouseUp:(NSEvent *)event {
+    BOOL wasPressed = _pressed;
+    _pressed = NO;
+    [self updateAppearance];
+    if (!wasPressed || !_enabled) return;
+    NSPoint loc = [self convertPoint:event.locationInWindow fromView:nil];
+    if (NSPointInRect(loc, self.bounds) && _target && _action) {
+        #pragma clang diagnostic push
+        #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        [_target performSelector:_action withObject:self.superview];
+        #pragma clang diagnostic pop
+    }
+}
+
+@end
+
 @interface BBInteractiveRow : NSView
 @property(nonatomic, strong) BBCard *card;
 @property(nonatomic, strong) BBManageItem *manageItem;
@@ -37,6 +143,8 @@
 @property(nonatomic, assign) BOOL hovered;
 @property(nonatomic, weak) id clickTarget;
 @property(nonatomic, assign) SEL clickAction;
+@property(nonatomic, weak) BBCloseButton *closeButton;
+@property(nonatomic, weak) NSView *hoverFadeOutView;
 @end
 
 @implementation BBInteractiveRow {
@@ -58,7 +166,14 @@
 
 - (NSView *)hitTest:(NSPoint)point {
     NSPoint local = [self convertPoint:point fromView:self.superview];
-    return NSPointInRect(local, self.bounds) ? self : nil;
+    if (!NSPointInRect(local, self.bounds)) return nil;
+    if (_closeButton && _closeButton.alphaValue > 0.05) {
+        NSPoint closeLocal = [_closeButton convertPoint:local fromView:self];
+        if (NSPointInRect(closeLocal, _closeButton.bounds)) {
+            return _closeButton;
+        }
+    }
+    return self;
 }
 
 - (void)updateTrackingAreas {
@@ -91,8 +206,25 @@
     }
 }
 
+- (void)updateHoverControlsAnimated:(BOOL)animated {
+    if (!_closeButton && !_hoverFadeOutView) return;
+    CGFloat closeAlpha = _hovered ? 1.0 : 0.0;
+    CGFloat badgeAlpha = _hovered ? 0.0 : 1.0;
+    if (animated) {
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = 0.11;
+            if (self->_closeButton) self->_closeButton.animator.alphaValue = closeAlpha;
+            if (self->_hoverFadeOutView) self->_hoverFadeOutView.animator.alphaValue = badgeAlpha;
+        } completionHandler:nil];
+    } else {
+        if (_closeButton) _closeButton.alphaValue = closeAlpha;
+        if (_hoverFadeOutView) _hoverFadeOutView.alphaValue = badgeAlpha;
+    }
+}
+
 - (void)setPalette:(BBThemePalette *)palette {
     _palette = palette;
+    if (_closeButton) _closeButton.palette = palette;
     [self updateAppearance];
 }
 
@@ -101,8 +233,20 @@
     [self updateAppearance];
 }
 
-- (void)mouseEntered:(NSEvent *)event { (void)event; _hovered = YES; [self updateAppearance]; }
-- (void)mouseExited:(NSEvent *)event { (void)event; _hovered = NO; _pressed = NO; [self updateAppearance]; }
+- (void)mouseEntered:(NSEvent *)event {
+    (void)event;
+    _hovered = YES;
+    [self updateAppearance];
+    [self updateHoverControlsAnimated:YES];
+}
+
+- (void)mouseExited:(NSEvent *)event {
+    (void)event;
+    _hovered = NO;
+    _pressed = NO;
+    [self updateAppearance];
+    [self updateHoverControlsAnimated:YES];
+}
 
 - (void)mouseDown:(NSEvent *)event {
     (void)event;
@@ -175,6 +319,8 @@ static NSTextField *makeLabel(NSString *text, CGFloat size, NSFontWeight weight,
     return label;
 }
 
+static NSString * const kBarBarGitHubURL = @"https://github.com/vince2wen/BarBar";
+
 @interface App : NSObject <NSApplicationDelegate, NSMenuDelegate> @end
 @implementation App {
     BBPanel *_panel;
@@ -190,9 +336,15 @@ static NSTextField *makeLabel(NSString *text, CGFloat size, NSFontWeight weight,
     NSView *_scBanner;
     NSTextField *_scBannerLabel;
     BBActionButton *_scBannerBtn;
-    BBActionButton *_modeBtn;
+    NSView *_modeSwitchWrap;
+    BBActionButton *_listModeBtn;
+    BBActionButton *_gridModeBtn;
     BBActionButton *_manageBtn;
     BBActionButton *_permissionBtn;
+    NSView *_starBar;
+    NSView *_starDivider;
+    BBActionButton *_starActionBtn;
+    BBActionButton *_starDismissBtn;
 
     NSScreen *_screen;
     NSScreen *_hotPendingScreen;
@@ -269,13 +421,26 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _heading = makeLabel(@"BarBar", 14, NSFontWeightSemibold, initPalette.headingText);
     [_body addSubview:_heading];
 
-    _modeBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
-    _modeBtn.bordered = NO;
-    _modeBtn.wantsLayer = YES;
-    _modeBtn.layer.cornerRadius = 7;
-    _modeBtn.target = self;
-    _modeBtn.action = @selector(toggleDisplayMode:);
-    [_body addSubview:_modeBtn];
+    _modeSwitchWrap = [[NSView alloc] initWithFrame:NSZeroRect];
+    _modeSwitchWrap.wantsLayer = YES;
+    _modeSwitchWrap.layer.cornerRadius = 7;
+    [_body addSubview:_modeSwitchWrap];
+
+    _listModeBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
+    _listModeBtn.bordered = NO;
+    _listModeBtn.wantsLayer = YES;
+    _listModeBtn.layer.cornerRadius = 5.5;
+    _listModeBtn.target = self;
+    _listModeBtn.action = @selector(selectListModeFromPanel:);
+    [_modeSwitchWrap addSubview:_listModeBtn];
+
+    _gridModeBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
+    _gridModeBtn.bordered = NO;
+    _gridModeBtn.wantsLayer = YES;
+    _gridModeBtn.layer.cornerRadius = 5.5;
+    _gridModeBtn.target = self;
+    _gridModeBtn.action = @selector(selectGridModeFromPanel:);
+    [_modeSwitchWrap addSubview:_gridModeBtn];
 
     _manageBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
     _manageBtn.bordered = NO;
@@ -322,6 +487,30 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _permissionBtn.target = self;
     _permissionBtn.action = @selector(openAccessibilityGuide:);
     [_body addSubview:_permissionBtn];
+
+    _starBar = [[NSView alloc] initWithFrame:NSZeroRect];
+    _starBar.wantsLayer = YES;
+    _starDivider = [[NSView alloc] initWithFrame:NSZeroRect];
+    _starDivider.wantsLayer = YES;
+    [_starBar addSubview:_starDivider];
+
+    _starActionBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
+    _starActionBtn.bordered = NO;
+    _starActionBtn.wantsLayer = YES;
+    _starActionBtn.layer.cornerRadius = 6;
+    _starActionBtn.imagePosition = NSImageLeft;
+    _starActionBtn.target = self;
+    _starActionBtn.action = @selector(openGitHubStarFromPanel:);
+    [_starBar addSubview:_starActionBtn];
+
+    _starDismissBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
+    _starDismissBtn.bordered = NO;
+    _starDismissBtn.wantsLayer = YES;
+    _starDismissBtn.layer.cornerRadius = 5;
+    _starDismissBtn.target = self;
+    _starDismissBtn.action = @selector(dismissGitHubStarPrompt:);
+    [_starBar addSubview:_starDismissBtn];
+    [_body addSubview:_starBar];
 
     [self applyPanelTheme:initPalette];
 
@@ -406,6 +595,48 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     stylePillButton(_scBannerBtn, BBStr(@"去授权…", @"Enable…"), palette.doneButtonBackground, palette.doneButtonText);
     stylePillButton(_permissionBtn, BBStr(@"打开权限引导（支持拖入设置）…", @"Open Permission Guide…"), palette.doneButtonBackground, palette.doneButtonText);
     _status.button.toolTip = BBStr(@"BarBar · 悬停在屏幕顶部中央快速切换窗口", @"BarBar · Hover at top center to switch windows");
+
+    _modeSwitchWrap.layer.backgroundColor = palette.pillBackground.CGColor;
+    [self updateModeSwitchAppearance:palette];
+
+    _starDivider.layer.backgroundColor = palette.cardBorder.CGColor;
+    NSImage *starImg = [NSImage imageWithSystemSymbolName:@"star.fill" accessibilityDescription:@"Star"];
+    NSImageSymbolConfiguration *starCfg = [NSImageSymbolConfiguration configurationWithPointSize:10.5 weight:NSFontWeightSemibold];
+    _starActionBtn.image = [starImg imageWithSymbolConfiguration:starCfg];
+    _starActionBtn.contentTintColor = [NSColor colorWithSRGBRed:0.96 green:0.65 blue:0.14 alpha:1.0];
+    NSMutableParagraphStyle *starPara = [NSMutableParagraphStyle new];
+    starPara.alignment = NSTextAlignmentCenter;
+    NSString *starLabel = BBStr(@" 喜欢 BarBar？去 GitHub 点个 Star 吧 →", @" Enjoying BarBar? Star on GitHub →");
+    _starActionBtn.attributedTitle = [[NSAttributedString alloc] initWithString:starLabel attributes:@{
+        NSFontAttributeName: [NSFont systemFontOfSize:11.0 weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName: palette.secondaryText,
+        NSParagraphStyleAttributeName: starPara
+    }];
+    _starActionBtn.toolTip = kBarBarGitHubURL;
+
+    NSImage *xImg = [NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:@"Dismiss"];
+    NSImageSymbolConfiguration *xCfg = [NSImageSymbolConfiguration configurationWithPointSize:8.5 weight:NSFontWeightSemibold];
+    _starDismissBtn.image = [xImg imageWithSymbolConfiguration:xCfg];
+    _starDismissBtn.imagePosition = NSImageOnly;
+    _starDismissBtn.contentTintColor = palette.secondaryText;
+    _starDismissBtn.toolTip = BBStr(@"不再显示", @"Dismiss");
+}
+
+- (void)updateModeSwitchAppearance:(BBThemePalette *)palette {
+    BOOL isGrid = (BBSettingsStore.sharedStore.displayMode == BBDisplayModeGrid);
+    NSColor *activeBg = palette.isDark
+        ? [NSColor colorWithWhite:1.0 alpha:0.18]
+        : [NSColor colorWithWhite:1.0 alpha:0.92];
+    styleIconPillButton(_listModeBtn,
+                        @"list.bullet",
+                        BBStr(@"列表模式", @"List Mode"),
+                        isGrid ? NSColor.clearColor : activeBg,
+                        isGrid ? palette.secondaryText : palette.primaryText);
+    styleIconPillButton(_gridModeBtn,
+                        @"square.grid.2x2",
+                        BBStr(@"横向卡片（带画面）", @"Horizontal Cards"),
+                        isGrid ? activeBg : NSColor.clearColor,
+                        isGrid ? palette.primaryText : palette.secondaryText);
 }
 
 - (void)systemAppearanceDidChange:(NSNotification *)note {
@@ -640,6 +871,13 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     langMenuItem.submenu = langSub;
 
     [menu addItem:NSMenuItem.separatorItem];
+    NSMenuItem *starItem = [menu addItemWithTitle:BBStr(@"喜欢 BarBar？去 GitHub 点赞…", @"Star BarBar on GitHub…")
+                                           action:@selector(openGitHubStarFromMenu:)
+                                    keyEquivalent:@""];
+    starItem.target = self;
+    NSImage *menuStar = [NSImage imageWithSystemSymbolName:@"star.fill" accessibilityDescription:@"Star"];
+    starItem.image = menuStar;
+    [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:BBStr(@"退出 BarBar", @"Quit BarBar") action:@selector(terminate:) keyEquivalent:@"q"];
 }
 
@@ -671,6 +909,38 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
 - (void)selectListMode:(id)sender { (void)sender; BBSettingsStore.sharedStore.displayMode = BBDisplayModeList; }
 - (void)selectGridMode:(id)sender { (void)sender; BBSettingsStore.sharedStore.displayMode = BBDisplayModeGrid; }
+
+- (void)selectListModeFromPanel:(id)sender {
+    (void)sender;
+    _outside = 0;
+    BBSettingsStore.sharedStore.displayMode = BBDisplayModeList;
+}
+
+- (void)selectGridModeFromPanel:(id)sender {
+    (void)sender;
+    _outside = 0;
+    BBSettingsStore.sharedStore.displayMode = BBDisplayModeGrid;
+}
+
+- (void)openGitHubStarFromMenu:(id)sender {
+    (void)sender;
+    NSURL *url = [NSURL URLWithString:kBarBarGitHubURL];
+    if (url) [NSWorkspace.sharedWorkspace openURL:url];
+}
+
+- (void)openGitHubStarFromPanel:(id)sender {
+    (void)sender;
+    BBSettingsStore.sharedStore.hideGitHubStarPrompt = YES;
+    [self hideImmediate];
+    NSURL *url = [NSURL URLWithString:kBarBarGitHubURL];
+    if (url) [NSWorkspace.sharedWorkspace openURL:url];
+}
+
+- (void)dismissGitHubStarPrompt:(id)sender {
+    (void)sender;
+    _outside = 0;
+    BBSettingsStore.sharedStore.hideGitHubStarPrompt = YES;
+}
 - (void)selectAppearanceModeAction:(NSMenuItem *)sender { BBSettingsStore.sharedStore.appearanceMode = (BBAppearanceMode)sender.tag; }
 - (void)selectThemeStyleAction:(NSMenuItem *)sender { BBSettingsStore.sharedStore.themeStyle = (BBThemeStyle)sender.tag; }
 - (void)selectLanguageAction:(NSMenuItem *)sender { BBSettingsStore.sharedStore.language = (BBLanguage)sender.tag; }
@@ -982,16 +1252,10 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     }];
 }
 
-- (void)toggleDisplayMode:(id)sender {
-    (void)sender;
-    BBSettingsStore *s = BBSettingsStore.sharedStore;
-    s.displayMode = (s.displayMode == BBDisplayModeGrid) ? BBDisplayModeList : BBDisplayModeGrid;
-}
-
 - (void)toggleManageMode:(id)sender {
     (void)sender;
     _managing = !_managing;
-    _outside = 0;
+    _outside = now() + 0.8;
     _toastUntil = 0;
     _toast.hidden = YES;
     if (_managing) {
@@ -1232,8 +1496,12 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         [_panel setFrame:_targetFrame display:YES];
         [_panel invalidateShadow];
     }
-    _heading.frame = NSMakeRect(16, h - 32, w - 146, 20);
-    _modeBtn.frame = NSMakeRect(w - 120, h - 34, 30, 24);
+    CGFloat switchW = 64.0;
+    CGFloat switchX = round((w - switchW) / 2.0);
+    _modeSwitchWrap.frame = NSMakeRect(switchX, h - 34, switchW, 24);
+    _listModeBtn.frame = NSMakeRect(2, 2, 29, 20);
+    _gridModeBtn.frame = NSMakeRect(33, 2, 29, 20);
+    _heading.frame = NSMakeRect(16, h - 32, MAX(80.0, switchX - 24.0), 20);
     _manageBtn.frame = NSMakeRect(w - 84, h - 34, 70, 24);
 }
 
@@ -1246,21 +1514,19 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     BOOL permission = !AXIsProcessTrusted();
     BOOL showToast = (_toastUntil > now() && _toast.stringValue.length > 0);
     BOOL showSCBanner = (mode == BBDisplayModeGrid && cards.count > 0 && !BBHasScreenCapturePermission());
+    BOOL showStarBar = !settings.hideGitHubStarPrompt;
 
     NSSize maxSize = [settings resolvedMaxSizeForMode:mode screen:_screen];
     CGFloat primaryFont = settings.fontSize;
     CGFloat subFont = settings.subtitleFontSize;
     CGFloat toastH = showToast ? 22 : 0;
     CGFloat scBannerH = showSCBanner ? 36 : 0;
+    CGFloat starBarH = showStarBar ? 28 : 0;
     CGFloat headerH = 44;
     CGFloat bottomPad = 10;
 
-    _modeBtn.hidden = NO;
-    if (mode == BBDisplayModeGrid) {
-        styleIconPillButton(_modeBtn, @"list.bullet", BBStr(@"切换到列表模式", @"Switch to List Mode"), palette.pillBackground, palette.pillText);
-    } else {
-        styleIconPillButton(_modeBtn, @"square.grid.2x2", BBStr(@"切换到横向卡片（带画面）", @"Switch to Horizontal Cards"), palette.pillBackground, palette.pillText);
-    }
+    _modeSwitchWrap.hidden = NO;
+    [self updateModeSwitchAppearance:palette];
 
     _heading.stringValue = cards.count > 0
         ? [NSString stringWithFormat:BBStr(@"窗口切换  ·  %lu", @"Windows  ·  %lu"), (unsigned long)cards.count]
@@ -1297,11 +1563,11 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         }
     }
 
-    CGFloat maxListAreaH = MAX(100.0, maxSize.height - headerH - scBannerH - toastH - bottomPad);
+    CGFloat maxListAreaH = MAX(100.0, maxSize.height - headerH - scBannerH - toastH - bottomPad - starBarH);
     CGFloat visibleListH = (cards.count > 0) ? MIN(contentH, maxListAreaH) : 0;
     CGFloat panelH = cards.count > 0
-        ? round(headerH + scBannerH + visibleListH + toastH + bottomPad)
-        : (permission ? 128.0 : 94.0);
+        ? round(headerH + scBannerH + visibleListH + toastH + bottomPad + starBarH)
+        : round((permission ? 128.0 : 94.0) + starBarH);
     if (cards.count == 0) panelW = MIN(maxSize.width, 380.0);
 
     [self layoutPanelWithWidth:panelW height:panelH];
@@ -1314,9 +1580,17 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         _scBannerBtn.frame = NSMakeRect(_scBanner.bounds.size.width - 80, 3, 74, 22);
     }
 
+    _starBar.hidden = !showStarBar;
+    if (showStarBar) {
+        _starBar.frame = NSMakeRect(0, 0, panelW, starBarH);
+        _starDivider.frame = NSMakeRect(14, starBarH - 0.5, panelW - 28, 0.5);
+        _starActionBtn.frame = NSMakeRect(30, 3, panelW - 60, 22);
+        _starDismissBtn.frame = NSMakeRect(panelW - 28, 5, 18, 18);
+    }
+
     _toast.hidden = !showToast;
     if (showToast) {
-        _toast.frame = NSMakeRect(16, 8, panelW - 32, 16);
+        _toast.frame = NSMakeRect(16, starBarH + 8, panelW - 32, 16);
     }
 
     _empty.hidden = cards.count > 0;
@@ -1324,10 +1598,10 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _empty.frame = NSMakeRect(16, panelH - 78, panelW - 32, 34);
 
     _permissionBtn.hidden = cards.count > 0 || !permission;
-    _permissionBtn.frame = NSMakeRect(16, 14, 218, 28);
+    _permissionBtn.frame = NSMakeRect(16, starBarH + 14, 218, 28);
 
     _scroll.hidden = cards.count == 0;
-    _scroll.frame = NSMakeRect(10, bottomPad + toastH, panelW - 20, visibleListH);
+    _scroll.frame = NSMakeRect(10, starBarH + bottomPad + toastH, panelW - 20, visibleListH);
 
     CGFloat scrollY = _scroll.contentView.bounds.origin.y;
     for (NSView *v in _rows.subviews.copy) [v removeFromSuperview];
@@ -1431,6 +1705,17 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
                 [tile addSubview:secondary];
             }
 
+            // Hover-reveal close window button at top-left of preview thumbnail
+            BBCloseButton *closeBtn = [[BBCloseButton alloc] initWithFrame:NSMakeRect(13, 13, 20, 20)];
+            closeBtn.palette = palette;
+            closeBtn.overThumbnail = YES;
+            closeBtn.target = self;
+            closeBtn.action = @selector(closeCard:);
+            closeBtn.toolTip = BBStr(@"关闭此窗口", @"Close Window");
+            closeBtn.alphaValue = 0.0;
+            [tile addSubview:closeBtn];
+            tile.closeButton = closeBtn;
+
             [_rows addSubview:tile];
         }
     } else {
@@ -1458,8 +1743,8 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
             CGFloat textX = 10 + iconSz + 9;
             CGFloat pillW = [settings isChinese] ? 34.0 : 44.0;
-            CGFloat badgeW = c.isActive ? (pillW + 8.0) : 0;
-            CGFloat textW = row.bounds.size.width - textX - 10 - badgeW;
+            CGFloat rightReserve = c.isActive ? (pillW + 8.0) : 26.0;
+            CGFloat textW = row.bounds.size.width - textX - 10 - rightReserve;
             BOOL hasSub = c.caption.length > 0;
             CGFloat blockH = hasSub ? (pLineH + sLineH + 1) : pLineH;
             CGFloat startY = round((row.bounds.size.height - blockH) / 2.0);
@@ -1487,7 +1772,22 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
                 badge.frame = NSMakeRect(0, 2, pillW, 14);
                 [pill addSubview:badge];
                 [row addSubview:pill];
+                row.hoverFadeOutView = pill;
             }
+
+            // Hover-reveal close window button at right edge of row
+            BBCloseButton *closeBtn = [[BBCloseButton alloc] initWithFrame:NSMakeRect(
+                row.bounds.size.width - 30.0,
+                round((row.bounds.size.height - 20.0) / 2.0),
+                20.0, 20.0)];
+            closeBtn.palette = palette;
+            closeBtn.overThumbnail = NO;
+            closeBtn.target = self;
+            closeBtn.action = @selector(closeCard:);
+            closeBtn.toolTip = BBStr(@"关闭此窗口", @"Close Window");
+            closeBtn.alphaValue = 0.0;
+            [row addSubview:closeBtn];
+            row.closeButton = closeBtn;
 
             [_rows addSubview:row];
         }
@@ -1495,6 +1795,20 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
     [_scroll.contentView scrollToPoint:NSMakePoint(0, MAX(0, MIN(scrollY, MAX(0, _rows.frame.size.height - visibleListH))))];
     [_scroll reflectScrolledClipView:_scroll.contentView];
+
+    if (_panel.visible && !_expanding && !_collapsing) {
+        NSPoint winPt = [_panel convertPointFromScreen:NSEvent.mouseLocation];
+        NSPoint rowsPt = [_rows convertPoint:winPt fromView:nil];
+        for (NSView *v in _rows.subviews) {
+            if ([v isKindOfClass:[BBInteractiveRow class]] && NSPointInRect(rowsPt, v.frame)) {
+                BBInteractiveRow *r = (BBInteractiveRow *)v;
+                r.hovered = YES;
+                [r updateAppearance];
+                [r updateHoverControlsAnimated:NO];
+                break;
+            }
+        }
+    }
 }
 
 - (void)renderManageView {
@@ -1510,8 +1824,9 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
     [self layoutPanelWithWidth:w height:h];
 
-    _modeBtn.hidden = YES;
+    _modeSwitchWrap.hidden = YES;
     _scBanner.hidden = YES;
+    _starBar.hidden = YES;
     _heading.stringValue = BBStr(@"管理 App", @"Manage Apps");
     stylePillButton(_manageBtn, BBStr(@"完成", @"Done"), palette.doneButtonBackground, palette.doneButtonText);
 
@@ -1584,6 +1899,45 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     [BBAppStore.sharedStore toggleEntry:item.entry];
     _manageItems = [BBAppStore.sharedStore manageItems];
     [self renderManageView];
+}
+
+- (void)closeCard:(BBInteractiveRow *)row {
+    BBCard *card = row.card;
+    if (!card) return;
+    _outside = 0;
+    row.closeButton.enabled = NO;
+    NSUInteger gen = _generation;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        @autoreleasepool {
+            BOOL ok = BBCloseCard(card);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (gen != self->_generation || !self->_panel.visible || self->_managing) return;
+                if (ok) {
+                    NSMutableArray<BBCard *> *remaining = [NSMutableArray arrayWithCapacity:self->_cards.count];
+                    for (BBCard *c in self->_cards) {
+                        if (c != card && ![c representsSameTargetAsCard:card]) {
+                            [remaining addObject:c];
+                        }
+                    }
+                    NSString *emptyMsg = remaining.count > 0
+                        ? @""
+                        : BBStr(@"已添加的 App 当前没有打开的窗口", @"No open windows for your added apps.");
+                    [self applyFreshCards:remaining message:emptyMsg];
+                    // Follow up with an authoritative refresh in case the target app prompted to save changes.
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        if (gen == self->_generation && self->_panel.visible && !self->_managing) {
+                            [self refresh];
+                        }
+                    });
+                } else {
+                    row.closeButton.enabled = YES;
+                    self->_toast.stringValue = BBStr(@"该窗口不支持直接关闭，请切换后手动关闭", @"This window cannot be closed directly");
+                    self->_toastUntil = now() + 1.8;
+                    [self renderCards:self->_cards ?: @[] message:self->_empty.stringValue];
+                }
+            });
+        }
+    });
 }
 
 - (void)chooseCard:(BBInteractiveRow *)row {

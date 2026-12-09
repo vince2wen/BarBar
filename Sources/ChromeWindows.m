@@ -516,3 +516,36 @@ BOOL BBSelect(BBCard *card) {
 
     return [card.app activateWithOptions:0];
 }
+
+BOOL BBCloseCard(BBCard *card) {
+    if (!AXIsProcessTrusted() || !card || !card.app || card.app.terminated) return NO;
+    id axApp = CFBridgingRelease(AXUIElementCreateApplication(card.app.processIdentifier));
+    AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)axApp, 0.5);
+
+    NSArray *windows = attr(axApp, kAXWindowsAttribute);
+    id targetWindow = card.window;
+
+    if (card.isChrome) {
+        if (!targetWindow || ![windows containsObject:targetWindow]) return NO;
+    } else if (windows) {
+        NSArray *validWindows = filterValidWindows(windows);
+        if (targetWindow && ![windows containsObject:targetWindow]) {
+            targetWindow = nil;
+        }
+        if (!targetWindow) {
+            id focused = attr(axApp, kAXFocusedWindowAttribute) ?: attr(axApp, kAXMainWindowAttribute);
+            if (focused && [validWindows containsObject:focused]) {
+                targetWindow = focused;
+            } else {
+                targetWindow = validWindows.firstObject;
+            }
+        }
+        if (!targetWindow) return NO;
+    }
+
+    if (!targetWindow) return NO;
+    id closeButton = attr(targetWindow, kAXCloseButtonAttribute);
+    if (!closeButton) return NO;
+    AXError err = AXUIElementPerformAction((__bridge AXUIElementRef)closeButton, kAXPressAction);
+    return err == kAXErrorSuccess;
+}

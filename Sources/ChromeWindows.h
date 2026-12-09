@@ -25,6 +25,7 @@ NSArray<BBCard *> *BBReadCardsForEntries(NSArray<BBAppEntry *> *entries,
                                          NSArray<BBCard *> * _Nullable previousCards,
                                          NSString * _Nullable * _Nullable message);
 BOOL BBSelect(BBCard * _Nullable card);
+BOOL BBCloseCard(BBCard * _Nullable card);
 void BBRecordActiveApplication(NSRunningApplication * _Nullable app);
 void BBRemoveTerminatedPID(pid_t pid);
 void BBParseTitle(NSString * _Nullable title, NSString * _Nullable * _Nonnull caption, NSString * _Nullable * _Nonnull candidate);

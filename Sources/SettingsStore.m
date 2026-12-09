@@ -23,6 +23,7 @@ static NSString * const kKeyFontSize          = @"barbar.settings.fontSize";
 static NSString * const kKeyAppearanceMode    = @"barbar.settings.appearanceMode";
 static NSString * const kKeyThemeStyle        = @"barbar.settings.themeStyle";
 static NSString * const kKeyLanguage          = @"barbar.settings.language";
+static NSString * const kKeyHideStarPrompt    = @"barbar.settings.hideGitHubStarPrompt";
 
 NSString *BBStr(NSString *zh, NSString *en) {
     return [BBSettingsStore.sharedStore isChinese] ? zh : en;
@@ -275,6 +276,7 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
     BBAppearanceMode _appearanceMode;
     BBThemeStyle _themeStyle;
     BBLanguage _language;
+    BOOL _hideGitHubStarPrompt;
 }
 
 + (instancetype)sharedStore {
@@ -331,6 +333,8 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
 
     NSInteger rawLang = [_defaults objectForKey:kKeyLanguage] ? [_defaults integerForKey:kKeyLanguage] : BBLanguageSystem;
     _language = (rawLang >= BBLanguageSystem && rawLang <= BBLanguageEnglish) ? (BBLanguage)rawLang : BBLanguageSystem;
+
+    _hideGitHubStarPrompt = [_defaults boolForKey:kKeyHideStarPrompt];
 }
 
 - (BBWindowSizePreset)readPresetForKey:(NSString *)key {
@@ -677,6 +681,15 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
     if (_language == BBLanguageEnglish) return NO;
     NSString *first = NSLocale.preferredLanguages.firstObject.lowercaseString;
     return [first hasPrefix:@"zh"];
+}
+
+- (BOOL)hideGitHubStarPrompt { return _hideGitHubStarPrompt; }
+
+- (void)setHideGitHubStarPrompt:(BOOL)hide {
+    if (_hideGitHubStarPrompt == hide) return;
+    _hideGitHubStarPrompt = hide;
+    [_defaults setBool:hide forKey:kKeyHideStarPrompt];
+    [self notifyChanged];
 }
 
 @end

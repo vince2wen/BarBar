@@ -149,6 +149,11 @@ static void testSettingsStore(void) {
     assert([BBSettingsStore parseDimensionText:@"120ms" outValue:&v] && fabs(v - 120.0) < 0.01);
     assert(![BBSettingsStore parseDimensionText:@"abc" outValue:&v]);
 
+    assert(s2.hideGitHubStarPrompt == NO);
+    s2.hideGitHubStarPrompt = YES;
+    BBSettingsStore *s3 = [[BBSettingsStore alloc] initWithUserDefaults:defaults];
+    assert(s3.hideGitHubStarPrompt == YES);
+
     [defaults removePersistentDomainForName:suite];
 }
 
