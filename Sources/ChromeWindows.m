@@ -31,21 +31,19 @@ static CGWindowID windowIDForElement(id element) {
     if (![self.entryIdentifier isEqualToString:other.entryIdentifier]) return NO;
     if (![(self.profile ?: @"") isEqualToString:(other.profile ?: @"")]) return NO;
     if (![(self.caption ?: @"") isEqualToString:(other.caption ?: @"")]) return NO;
-    if (self.isChrome) {
-        if (self.window != other.window && ![self.window isEqual:other.window]) return NO;
-    } else {
-        if (self.app.processIdentifier != other.app.processIdentifier) return NO;
-    }
+    if (self.app.processIdentifier != other.app.processIdentifier) return NO;
+    if (self.window != other.window && ![self.window isEqual:other.window]) return NO;
     return YES;
 }
 
 - (BOOL)representsSameTargetAsCard:(BBCard *)other {
-    if (!other || self.isChrome != other.isChrome) return NO;
+    if (!other || self.isChrome != other.isChrome || ![self.entryIdentifier isEqualToString:other.entryIdentifier]) return NO;
     if (self.isChrome) {
-        if (self.windowID != 0 && other.windowID != 0) return self.windowID == other.windowID;
+        if (!self.window && !other.window) return self.windowID == other.windowID;
+        if (self.windowID && other.windowID) return self.windowID == other.windowID;
         return self.window == other.window || [self.window isEqual:other.window];
     }
-    return [self.entryIdentifier isEqualToString:other.entryIdentifier];
+    return YES;
 }
 
 @end
@@ -175,18 +173,25 @@ static void pruneChromeCaches(NSArray *liveWindows) {
     }
 }
 
-static BOOL isUsableFallbackWindow(id w) {
-    NSString *role = attr(w, kAXRoleAttribute);
+static id windowAttribute(id w, CFStringRef name, BOOL *readFailed) {
+    AXError err;
+    id value = attrWithError(w, name, &err);
+    if (err != kAXErrorSuccess && err != kAXErrorAttributeUnsupported && err != kAXErrorNoValue) *readFailed = YES;
+    return value;
+}
+
+static BOOL isUsableFallbackWindow(id w, BOOL *readFailed) {
+    NSString *role = windowAttribute(w, kAXRoleAttribute, readFailed);
     if (![role isEqualToString:@"AXWindow"]) return NO;
-    NSString *subrole = attr(w, kAXSubroleAttribute);
+    NSString *subrole = windowAttribute(w, kAXSubroleAttribute, readFailed);
     if ([subrole isEqualToString:@"AXFloatingWindow"] ||
         [subrole isEqualToString:@"AXSystemFloatingWindow"] ||
         [subrole isEqualToString:@"AXHelpTag"] ||
         [subrole isEqualToString:@"AXUnknown"]) {
         return NO;
     }
-    if ([attr(w, kAXMinimizedAttribute) boolValue]) return YES;
-    id sizeVal = attr(w, kAXSizeAttribute);
+    if ([windowAttribute(w, kAXMinimizedAttribute, readFailed) boolValue]) return YES;
+    id sizeVal = windowAttribute(w, kAXSizeAttribute, readFailed);
     if (sizeVal && CFGetTypeID((__bridge CFTypeRef)sizeVal) == AXValueGetTypeID()) {
         CGSize size = CGSizeZero;
         if (AXValueGetValue((__bridge AXValueRef)sizeVal, kAXValueTypeCGSize, &size)) {
@@ -196,22 +201,26 @@ static BOOL isUsableFallbackWindow(id w) {
     return NO;
 }
 
-static NSArray *filterValidWindows(NSArray *windows) {
+static NSArray *filterValidWindows(NSArray *windows, BOOL chromeOnly) {
+    if (!windows) return nil;
+    BOOL readFailed = NO;
     NSMutableArray *standard = [NSMutableArray array];
     for (id w in windows) {
-        if ([attr(w, kAXSubroleAttribute) isEqual:@"AXStandardWindow"]) {
+        if ([windowAttribute(w, kAXSubroleAttribute, &readFailed) isEqual:@"AXStandardWindow"]) {
             [standard addObject:w];
         }
     }
-    if (standard.count > 0) return standard;
+    if (standard.count) return standard;
+    if (chromeOnly) return readFailed ? nil : standard;
 
     NSMutableArray *fallback = [NSMutableArray array];
     for (id w in windows) {
-        if (isUsableFallbackWindow(w)) {
+        if (isUsableFallbackWindow(w, &readFailed)) {
             [fallback addObject:w];
         }
     }
-    return fallback;
+    // An AX timeout while classifying the last candidate isn't proof it's gone.
+    return !fallback.count && readFailed ? nil : fallback;
 }
 
 void BBRecordActiveApplication(NSRunningApplication *app) {
@@ -258,50 +267,27 @@ static void pruneDeadPIDs(NSArray<NSRunningApplication *> *runningApps) {
     }
 }
 
-static NSArray<NSRunningApplication *> *matchingRunningApps(BBAppEntry *entry) {
-    NSMutableArray<NSRunningApplication *> *matches = [NSMutableArray array];
-    for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
-        if (BBEntryMatchesRunningApplication(entry, app)) {
-            [matches addObject:app];
-        }
+static NSRunningApplication *matchingRunningApp(BBAppEntry *entry, NSArray<NSRunningApplication *> *runningApps) {
+    for (NSRunningApplication *app in runningApps) {
+        if (BBEntryMatchesRunningApplication(entry, app)) return app;
     }
-    return matches;
+    return nil;
 }
 
-static NSArray<BBCard *> *previousCardsForEntry(NSArray<BBCard *> *previousCards, NSString *entryID) {
-    if (!previousCards.count || !entryID.length) return @[];
-    NSMutableArray<BBCard *> *kept = [NSMutableArray array];
-    for (BBCard *c in previousCards) {
-        if ([c.entryIdentifier isEqualToString:entryID] && c.app && !c.app.terminated) {
-            [kept addObject:c];
-        }
-    }
-    return kept;
+static BBCard *appCard(BBAppEntry *entry, NSRunningApplication *app, NSString *caption) {
+    BBCard *card = [BBCard new];
+    card.entryIdentifier = entry.identifier;
+    card.isChrome = entry.isChrome;
+    card.isActive = app.active;
+    card.app = app;
+    card.icon = app.icon;
+    card.profile = app.localizedName.length ? app.localizedName : entry.displayName;
+    card.caption = caption;
+    return card;
 }
 
-static NSArray<BBCard *> *readChromeCards(BBAppEntry *entry, NSArray<BBCard *> *previousCards) {
-    NSRunningApplication *chrome = matchingRunningApps(entry).firstObject;
-    if (!chrome) {
-        pruneChromeCaches(@[]);
-        return @[];
-    }
-    id axApp = CFBridgingRelease(AXUIElementCreateApplication(chrome.processIdentifier));
-    AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)axApp, 0.35);
-    AXError err = kAXErrorSuccess;
-    NSArray *windows = attrWithError(axApp, kAXWindowsAttribute, &err);
-    if (err != kAXErrorSuccess || !windows) {
-        // Transient read failure: keep previously known Chrome cards instead of falsely hiding them.
-        return previousCardsForEntry(previousCards, entry.identifier);
-    }
-
-    NSMutableArray *standardWindows = [NSMutableArray array];
-    for (id w in windows) {
-        if ([attr(w, kAXSubroleAttribute) isEqual:@"AXStandardWindow"]) {
-            [standardWindows addObject:w];
-        }
-    }
-    pruneChromeCaches(standardWindows);
-
+static NSArray<BBCard *> *readChromeCards(BBAppEntry *entry, NSRunningApplication *chrome,
+                                          id axApp, NSArray *standardWindows) {
     // Order stably across hover sessions using chromeWindowOrder().
     NSArray *orderedWindows = nil;
     @synchronized (stateLock()) {
@@ -342,25 +328,8 @@ static NSArray<BBCard *> *readChromeCards(BBAppEntry *entry, NSArray<BBCard *> *
     return cards;
 }
 
-static BBCard * _Nullable readOrdinaryAppCard(BBAppEntry *entry, NSArray<BBCard *> *previousCards) {
-    NSRunningApplication *running = matchingRunningApps(entry).firstObject;
-    if (!running) return nil;
-
-    id axApp = CFBridgingRelease(AXUIElementCreateApplication(running.processIdentifier));
-    AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)axApp, 0.35);
-    AXError err = kAXErrorSuccess;
-    NSArray *windows = attrWithError(axApp, kAXWindowsAttribute, &err);
-    if (err != kAXErrorSuccess || !windows) {
-        // Transient read error: do not assume all windows were closed.
-        return previousCardsForEntry(previousCards, entry.identifier).firstObject;
-    }
-
-    NSArray *validWindows = filterValidWindows(windows);
-    if (validWindows.count == 0) {
-        // App is running but has no open (or minimized) windows -> hide card.
-        return nil;
-    }
-
+static BBCard *readOrdinaryAppCard(BBAppEntry *entry, NSRunningApplication *running,
+                                   id axApp, NSArray *validWindows) {
     id chosen = nil;
     id focusedOrMain = attr(axApp, kAXFocusedWindowAttribute) ?: attr(axApp, kAXMainWindowAttribute);
     if (running.isActive && focusedOrMain && [validWindows containsObject:focusedOrMain]) {
@@ -407,18 +376,30 @@ static BBCard * _Nullable readOrdinaryAppCard(BBAppEntry *entry, NSArray<BBCard 
         subtitle = [NSString stringWithFormat:BBStr(@"%lu 个窗口", @"%lu windows"), (unsigned long)validWindows.count];
     }
 
-    BBCard *card = [BBCard new];
-    card.entryIdentifier = entry.identifier;
-    card.isChrome = NO;
-    card.isActive = running.isActive;
+    BBCard *card = appCard(entry, running, subtitle);
     card.isMinimized = minimized;
     card.windowID = windowIDForElement(chosen);
     card.window = chosen;
-    card.app = running;
-    card.icon = running.icon;
-    card.profile = appName;
-    card.caption = subtitle;
     return card;
+}
+
+static NSArray<BBCard *> *cardsForRunningApp(BBAppEntry *entry, NSRunningApplication *running,
+                                             NSArray<BBCard *> *previousCards) {
+    id axApp = CFBridgingRelease(AXUIElementCreateApplication(running.processIdentifier));
+    AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)axApp, 0.35);
+    NSArray *valid = filterValidWindows(attr(axApp, kAXWindowsAttribute), entry.isChrome);
+    if (!valid) {
+        // No answer is not the same as zero windows. Retain the last known targets of this instance.
+        NSMutableArray<BBCard *> *kept = [NSMutableArray array];
+        for (BBCard *c in previousCards) {
+            if ([c.entryIdentifier isEqualToString:entry.identifier] && [c.app isEqual:running]) [kept addObject:c];
+        }
+        return kept.count ? kept : @[appCard(entry, running, BBStr(@"窗口暂不可读 · 点击重试", @"Windows unavailable · click to retry"))];
+    }
+    if (entry.isChrome) pruneChromeCaches(valid);
+    if (!valid.count) return @[appCard(entry, running, BBStr(@"无窗口 · 点击重新打开", @"No windows · click to reopen"))];
+    return entry.isChrome ? readChromeCards(entry, running, axApp, valid)
+                          : @[readOrdinaryAppCard(entry, running, axApp, valid)];
 }
 
 NSArray<BBCard *> *BBReadCardsForEntries(NSArray<BBAppEntry *> *entries,
@@ -438,22 +419,18 @@ NSArray<BBCard *> *BBReadCardsForEntries(NSArray<BBAppEntry *> *entries,
     NSArray<NSRunningApplication *> *runningApps = NSWorkspace.sharedWorkspace.runningApplications;
     pruneDeadPIDs(runningApps);
 
-    BOOL hasChromeEntry = NO;
+    BOOL hasRunningChrome = NO;
     NSMutableArray<BBCard *> *cards = [NSMutableArray array];
     for (BBAppEntry *entry in entries) {
-        if (entry.isChrome) {
-            hasChromeEntry = YES;
-            [cards addObjectsFromArray:readChromeCards(entry, previousCards)];
-        } else {
-            BBCard *card = readOrdinaryAppCard(entry, previousCards);
-            if (card) [cards addObject:card];
-        }
+        NSRunningApplication *running = matchingRunningApp(entry, runningApps);
+        if (!running) continue;
+        if (entry.isChrome) hasRunningChrome = YES;
+        [cards addObjectsFromArray:cardsForRunningApp(entry, running, previousCards)];
     }
-    if (!hasChromeEntry) pruneChromeCaches(@[]);
+    if (!hasRunningChrome) pruneChromeCaches(@[]);
 
     if (message) {
-        *message = cards.count > 0 ? @"" : BBStr(@"已添加的 App 当前没有打开的窗口",
-                                                 @"No open windows for your added apps.");
+        *message = cards.count > 0 ? @"" : BBStr(@"已添加的 App 当前均未运行", @"None of your added apps are running.");
     }
     return cards;
 }
@@ -468,14 +445,21 @@ BOOL BBSelect(BBCard *card) {
     AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)axApp, 0.5);
 
     NSArray *windows = attr(axApp, kAXWindowsAttribute);
+    if (!windows) return NO; // A timeout is not permission to create another window.
     id targetWindow = card.window;
 
-    if (card.isChrome) {
+    if (card.isChrome && targetWindow) {
         // A closed Chrome window must not redirect to its neighbour.
-        if (!targetWindow || ![windows containsObject:targetWindow]) return NO;
-    } else if (windows) {
-        NSArray *validWindows = filterValidWindows(windows);
-        if (targetWindow && ![windows containsObject:targetWindow]) {
+        if (![windows containsObject:targetWindow]) return NO;
+    } else {
+        NSArray *validWindows = filterValidWindows(windows, card.isChrome);
+        if (!validWindows) return NO;
+        if (!validWindows.count) {
+            // Open the running app as Finder/Dock would. Activating alone does not request a window.
+            NSURL *url = card.app.bundleURL;
+            return url && !card.app.terminated && [NSWorkspace.sharedWorkspace openURL:url];
+        }
+        if (targetWindow && ![validWindows containsObject:targetWindow]) {
             // Remembered window closed; fall back to another open window of the same app.
             targetWindow = nil;
         }
@@ -490,61 +474,31 @@ BOOL BBSelect(BBCard *card) {
                 if (!targetWindow) targetWindow = validWindows.firstObject;
             }
         }
-        if (!targetWindow && validWindows.count == 0) return NO;
     }
 
-    if (card.app.isHidden) {
-        [card.app unhide];
+    if (!targetWindow || card.app.terminated) return NO;
+    if (card.app.isHidden) [card.app unhide];
+    AXUIElementRef w = (__bridge AXUIElementRef)targetWindow;
+    if ([attr(targetWindow, kAXMinimizedAttribute) boolValue]) {
+        if (AXUIElementSetAttributeValue(w, kAXMinimizedAttribute, kCFBooleanFalse) != kAXErrorSuccess) return NO;
     }
-
-    if (targetWindow) {
-        AXUIElementRef w = (__bridge AXUIElementRef)targetWindow;
-        if ([attr(targetWindow, kAXMinimizedAttribute) boolValue]) {
-            if (AXUIElementSetAttributeValue(w, kAXMinimizedAttribute, kCFBooleanFalse) != kAXErrorSuccess) {
-                return NO;
-            }
-        }
-        [card.app activateWithOptions:0];
-        AXUIElementSetAttributeValue((__bridge AXUIElementRef)axApp, kAXFrontmostAttribute, kCFBooleanTrue);
-        AXError raiseErr = AXUIElementPerformAction(w, kAXRaiseAction);
-        if (card.isChrome) {
-            return raiseErr == kAXErrorSuccess;
-        }
-        // For ordinary apps, activate + frontmost + raise succeeded (some apps return kAXErrorNotImplemented on raise).
-        return raiseErr == kAXErrorSuccess || raiseErr == kAXErrorActionUnsupported || raiseErr == kAXErrorNotImplemented;
-    }
-
-    return [card.app activateWithOptions:0];
+    [card.app activateWithOptions:0];
+    AXUIElementSetAttributeValue((__bridge AXUIElementRef)axApp, kAXFrontmostAttribute, kCFBooleanTrue);
+    AXError raiseErr = AXUIElementPerformAction(w, kAXRaiseAction);
+    if (card.isChrome) return raiseErr == kAXErrorSuccess;
+    // Some ordinary apps activate but don't implement AXRaise.
+    return raiseErr == kAXErrorSuccess || raiseErr == kAXErrorActionUnsupported || raiseErr == kAXErrorNotImplemented;
 }
 
 BOOL BBCloseCard(BBCard *card) {
-    if (!AXIsProcessTrusted() || !card || !card.app || card.app.terminated) return NO;
+    if (!AXIsProcessTrusted() || !card.window || !card.app || card.app.terminated) return NO;
     id axApp = CFBridgingRelease(AXUIElementCreateApplication(card.app.processIdentifier));
     AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)axApp, 0.5);
 
     NSArray *windows = attr(axApp, kAXWindowsAttribute);
-    id targetWindow = card.window;
-
-    if (card.isChrome) {
-        if (!targetWindow || ![windows containsObject:targetWindow]) return NO;
-    } else if (windows) {
-        NSArray *validWindows = filterValidWindows(windows);
-        if (targetWindow && ![windows containsObject:targetWindow]) {
-            targetWindow = nil;
-        }
-        if (!targetWindow) {
-            id focused = attr(axApp, kAXFocusedWindowAttribute) ?: attr(axApp, kAXMainWindowAttribute);
-            if (focused && [validWindows containsObject:focused]) {
-                targetWindow = focused;
-            } else {
-                targetWindow = validWindows.firstObject;
-            }
-        }
-        if (!targetWindow) return NO;
-    }
-
-    if (!targetWindow) return NO;
-    id closeButton = attr(targetWindow, kAXCloseButtonAttribute);
+    // Unlike selecting an app, closing must never fall through to a different window.
+    if (![windows containsObject:card.window]) return NO;
+    id closeButton = attr(card.window, kAXCloseButtonAttribute);
     if (!closeButton) return NO;
     AXError err = AXUIElementPerformAction((__bridge AXUIElementRef)closeButton, kAXPressAction);
     return err == kAXErrorSuccess;

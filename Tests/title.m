@@ -59,6 +59,13 @@ static void testTitleParsing(void) {
     assert(![c1 representsSameTargetAsCard:c3]);
     assert([a1 representsSameTargetAsCard:a2]);
     assert(![c1 representsSameTargetAsCard:a1]);
+
+    BBCard *chromeApp = [BBCard new]; chromeApp.isChrome = YES; chromeApp.entryIdentifier = c1.entryIdentifier;
+    assert(![c1 representsSameTargetAsCard:chromeApp]); // An app card isn't a specific Chrome window.
+    assert([chromeApp representsSameTargetAsCard:chromeApp]);
+    a2.window = [NSObject new];
+    assert([a1 representsSameTargetAsCard:a2]); // Same app before and after its first window arrives.
+    assert(![a1 isVisuallyEqualToCard:a2]);    // But the preview and close controls must update.
 }
 
 static void testAppStorePersistence(void) {

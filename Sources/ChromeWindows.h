@@ -10,6 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, assign) BOOL isActive;
 @property(nonatomic, assign) BOOL isMinimized;
 @property(nonatomic, assign) CGWindowID windowID;
+// nil is an app-only card: selecting it rechecks the live windows; it cannot be closed.
 @property(nonatomic, strong, nullable) id window;
 @property(nonatomic, strong, nullable) NSRunningApplication *app;
 @property(nonatomic, strong, nullable) NSImage *icon;

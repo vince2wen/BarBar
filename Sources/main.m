@@ -369,6 +369,7 @@ static NSString * const kBarBarGitHubURL = @"https://github.com/vince2wen/BarBar
     NSTimeInterval _refresh;
     NSTimeInterval _toastUntil;
     BOOL _busy;
+    BOOL _selecting;
     BOOL _prefetching;
     BOOL _animatingRemoval;
     BOOL _suppress;
@@ -711,7 +712,12 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         for (BBCard *c in _cards) {
             if (!c.app || c.app.processIdentifier != pid) [kept addObject:c];
         }
-        _cards = kept;
+        if (kept.count != _cards.count) {
+            // While visible, _cards describes the actual rows. If we prune only the
+            // array, refresh sees no difference and leaves the quit app on screen.
+            if (_panel.visible && !_managing) [self refresh];
+            else _cards = kept;
+        }
     }
     if (_prefetchedCards.count > 0) {
         NSMutableArray<BBCard *> *kept = [NSMutableArray arrayWithCapacity:_prefetchedCards.count];
@@ -1174,7 +1180,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     pid_t frontPID = front.processIdentifier;
     BOOL frontIsChrome = [front.bundleIdentifier isEqualToString:BBChromeBundleIdentifier];
     for (BBCard *c in _cards) {
-        if (c.isChrome) {
+        if (c.isChrome && c.window) {
             if (!frontIsChrome) c.isActive = NO;
             // If front IS Chrome, keep the optimistically set active Chrome window until async refresh confirms.
         } else {
@@ -1759,6 +1765,19 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _manageBtn.frame = NSMakeRect(w - 84, h - 34, 70, 24);
 }
 
+- (void)addCloseButtonToRow:(BBInteractiveRow *)row frame:(NSRect)frame overThumbnail:(BOOL)overThumbnail {
+    if (!row.card.window) return;
+    BBCloseButton *button = [[BBCloseButton alloc] initWithFrame:frame];
+    button.palette = row.palette;
+    button.overThumbnail = overThumbnail;
+    button.target = self;
+    button.action = @selector(closeCard:);
+    button.toolTip = BBStr(@"关闭此窗口", @"Close Window");
+    button.alphaValue = 0.0;
+    [row addSubview:button];
+    row.closeButton = button;
+}
+
 - (void)renderCards:(NSArray<BBCard *> *)cards message:(NSString *)message {
     _cards = cards.copy;
     BBSettingsStore *settings = BBSettingsStore.sharedStore;
@@ -1767,7 +1786,13 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     BBDisplayMode mode = settings.displayMode;
     BOOL permission = !AXIsProcessTrusted();
     BOOL showToast = (_toastUntil > now() && _toast.stringValue.length > 0);
-    BOOL showSCBanner = (mode == BBDisplayModeGrid && cards.count > 0 && !BBHasScreenCapturePermission());
+    BOOL hasPreviewTarget = NO;
+    if (mode == BBDisplayModeGrid) {
+        for (BBCard *c in cards) {
+            if (c.windowID && !c.isMinimized) { hasPreviewTarget = YES; break; }
+        }
+    }
+    BOOL showSCBanner = hasPreviewTarget && !BBHasScreenCapturePermission();
     BOOL showStarBar = !settings.hideGitHubStarPrompt;
 
     NSSize maxSize = [settings resolvedMaxSizeForMode:mode screen:_screen];
@@ -1783,7 +1808,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     [self updateModeSwitchAppearance:palette];
 
     _heading.stringValue = cards.count > 0
-        ? [NSString stringWithFormat:BBStr(@"窗口切换  ·  %lu", @"Windows  ·  %lu"), (unsigned long)cards.count]
+        ? [NSString stringWithFormat:BBStr(@"切换  ·  %lu", @"Switcher  ·  %lu"), (unsigned long)cards.count]
         : @"BarBar";
     stylePillButton(_manageBtn, BBStr(@"管理 App", @"Manage"), palette.pillBackground, palette.pillText);
 
@@ -1959,16 +1984,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
                 [tile addSubview:secondary];
             }
 
-            // Hover-reveal close window button at top-left of preview thumbnail
-            BBCloseButton *closeBtn = [[BBCloseButton alloc] initWithFrame:NSMakeRect(13, 13, 20, 20)];
-            closeBtn.palette = palette;
-            closeBtn.overThumbnail = YES;
-            closeBtn.target = self;
-            closeBtn.action = @selector(closeCard:);
-            closeBtn.toolTip = BBStr(@"关闭此窗口", @"Close Window");
-            closeBtn.alphaValue = 0.0;
-            [tile addSubview:closeBtn];
-            tile.closeButton = closeBtn;
+            [self addCloseButtonToRow:tile frame:NSMakeRect(13, 13, 20, 20) overThumbnail:YES];
 
             [_rows addSubview:tile];
         }
@@ -2026,22 +2042,11 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
                 badge.frame = NSMakeRect(0, 2, pillW, 14);
                 [pill addSubview:badge];
                 [row addSubview:pill];
-                row.hoverFadeOutView = pill;
+                if (c.window) row.hoverFadeOutView = pill;
             }
 
-            // Hover-reveal close window button at right edge of row
-            BBCloseButton *closeBtn = [[BBCloseButton alloc] initWithFrame:NSMakeRect(
-                row.bounds.size.width - 30.0,
-                round((row.bounds.size.height - 20.0) / 2.0),
-                20.0, 20.0)];
-            closeBtn.palette = palette;
-            closeBtn.overThumbnail = NO;
-            closeBtn.target = self;
-            closeBtn.action = @selector(closeCard:);
-            closeBtn.toolTip = BBStr(@"关闭此窗口", @"Close Window");
-            closeBtn.alphaValue = 0.0;
-            [row addSubview:closeBtn];
-            row.closeButton = closeBtn;
+            NSRect closeFrame = NSMakeRect(row.bounds.size.width - 30, round((row.bounds.size.height - 20) / 2), 20, 20);
+            [self addCloseButtonToRow:row frame:closeFrame overThumbnail:NO];
 
             [_rows addSubview:row];
         }
@@ -2146,7 +2151,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
 - (void)closeCard:(BBInteractiveRow *)row {
     BBCard *card = row.card;
-    if (!card) return;
+    if (!card.window) return;
     _outside = 0;
     row.closeButton.enabled = NO;
     NSUInteger gen = _generation;
@@ -2155,25 +2160,11 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
             BOOL ok = BBCloseCard(card);
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (gen != self->_generation || !self->_panel.visible || self->_managing) return;
+                row.closeButton.enabled = YES;
                 if (ok) {
-                    NSMutableArray<BBCard *> *remaining = [NSMutableArray arrayWithCapacity:self->_cards.count];
-                    for (BBCard *c in self->_cards) {
-                        if (c != card && ![c representsSameTargetAsCard:card]) {
-                            [remaining addObject:c];
-                        }
-                    }
-                    NSString *emptyMsg = remaining.count > 0
-                        ? @""
-                        : BBStr(@"已添加的 App 当前没有打开的窗口", @"No open windows for your added apps.");
-                    [self applyFreshCards:remaining message:emptyMsg];
-                    // Follow up with an authoritative refresh in case the target app prompted to save changes.
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                        if (gen == self->_generation && self->_panel.visible && !self->_managing) {
-                            [self refresh];
-                        }
-                    });
+                    // Closing a window need not remove the app card (and may show a save prompt).
+                    [self refresh];
                 } else {
-                    row.closeButton.enabled = YES;
                     self->_toast.stringValue = BBStr(@"该窗口不支持直接关闭，请切换后手动关闭", @"This window cannot be closed directly");
                     self->_toastUntil = now() + 1.8;
                     [self renderCards:self->_cards ?: @[] message:self->_empty.stringValue];
@@ -2185,12 +2176,14 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
 - (void)chooseCard:(BBInteractiveRow *)row {
     BBCard *card = row.card;
-    if (!card) return;
+    if (!card || _selecting) return;
+    _selecting = YES;
     NSUInteger gen = _generation;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
         @autoreleasepool {
             BOOL ok = BBSelect(card);
             dispatch_async(dispatch_get_main_queue(), ^{
+                self->_selecting = NO;
                 if (gen != self->_generation) return;
                 if (ok) {
                     // Optimistically update cached active card so the next hover renders the new active state on frame 1.
@@ -2199,7 +2192,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
                     }
                     [self hideImmediate];
                 } else {
-                    self->_toast.stringValue = BBStr(@"该窗口已关闭或暂时无法切换，已刷新列表", @"Window closed or unavailable — list refreshed");
+                    self->_toast.stringValue = BBStr(@"暂时无法打开或切换，已刷新列表", @"Couldn't open or switch — list refreshed");
                     self->_toastUntil = now() + 1.8;
                     [self renderCards:self->_cards ?: @[] message:self->_empty.stringValue];
                     [self refresh];
