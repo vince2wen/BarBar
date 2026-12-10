@@ -17,6 +17,9 @@ case "${1:-help}" in
   panel)
     /usr/bin/clang "${flags[@]}" Tests/panel-perf.m "${core[@]}" "$src"/{NotchReveal,PermissionGuide}.m -o "$tmp/panel"
     "$tmp/panel" "${2:-6}" "${3:-32}" -barbar.settings.displayMode "${4:-1}" ;;
+  guide)
+    /usr/bin/clang "${flags[@]}" Tests/permission-close.m "${core[@]}" "$src/PermissionGuide.m" -o "$tmp/guide"
+    NSZombieEnabled=YES "$tmp/guide" ;;
   capture)
     mode=${2:-load}; n=${3:-16}
     case "$mode" in load|clear-in-flight|soak) ;; *) exit 2 ;; esac
@@ -29,6 +32,7 @@ case "${1:-help}" in
     echo 'Usage: Tests/performance.sh monitor PID [samples=121] [interval_ms=500]
        Tests/performance.sh panel <1..128|--tracked-list> [iterations=32] [0=list|1=grid]
        Tests/performance.sh capture <load|clear-in-flight|soak> [windows=16]
+       Tests/performance.sh guide
 Optional: SOURCES_DIR=/absolute/path/to/another/Sources for A/B.' >&2
     exit 2 ;;
 esac

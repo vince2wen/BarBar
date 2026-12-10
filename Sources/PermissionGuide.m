@@ -226,6 +226,9 @@ static NSView *makePermissionRow(NSRect frame, NSString *titleText, NSString *de
                                                 styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                   backing:NSBackingStoreBuffered
                                                     defer:NO];
+    // The delegate releases our strong reference in windowWillClose:. Do not
+    // let AppKit schedule a second release for a click on the red close button.
+    win.releasedWhenClosed = NO;
     win.title = BBStr(@"BarBar 权限助手", @"BarBar Permissions");
     win.level = NSFloatingWindowLevel;
     win.delegate = self;

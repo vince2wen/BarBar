@@ -47,3 +47,5 @@ Tests/performance.sh capture soak 6              # 30 次实际截图、清空�
 ```
 
 正常捕获应满足 `max_inflight <= 2`、`bitmap_bytes <= 4194304`；中途清空后应为 `cached=0, bitmap_bytes=0, updated=0`；连续开合每轮的 `after_hide_bytes` 都应为 0。这些是可重复验证的边界，不是永久无泄漏、每个版本常驻固定字节数或整款应用加速 100 倍的承诺。
+
+若要回归权限助手的释放行为，可运行 `Tests/performance.sh guide`。测试在屏幕外重复两种关闭方式，不打开系统设置或更改权限。
