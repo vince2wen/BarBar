@@ -25,7 +25,8 @@ void BBNotchRevealEvaluate(CGFloat t,
 @property(nonatomic, assign) NSSize compactSize;
 @property(nonatomic, assign) CGFloat topInset;
 @property(nonatomic, assign) CGFloat notchBlendHeight;   // >0 draws solid #000000 cap over hardware notch + smooth downward fade
-@property(nonatomic, assign) BOOL allCornersRounded;     // YES for floating island below hardware notch in Light mode
+@property(nonatomic, assign) BOOL allCornersRounded;     // YES for 4-corner rounded floating popover
+@property(nonatomic, assign) BOOL useWindowShadow;       // YES when NSPanel uses native window shadow (disables internal CALayer shadow)
 @property(nonatomic, assign) CGFloat shadowPadding;
 @property(nonatomic, assign) BOOL darkShadow;
 - (void)setExpanded:(BOOL)expanded duration:(NSTimeInterval)duration completion:(nullable void (^)(void))completion;

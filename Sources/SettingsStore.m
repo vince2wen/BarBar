@@ -38,6 +38,7 @@ static NSString * const kKeyHasCustomFontSize = @"barbar.settings.hasCustomFontS
 static NSString * const kKeyCustomFontSize    = @"barbar.settings.customFontSize";
 static NSString * const kKeyAppearanceMode    = @"barbar.settings.appearanceMode";
 static NSString * const kKeyThemeStyle        = @"barbar.settings.themeStyle";
+static NSString * const kKeyPanelStyle        = @"barbar.settings.panelStyle";
 static NSString * const kKeyLanguage          = @"barbar.settings.language";
 static NSString * const kKeyHideStarPrompt    = @"barbar.settings.hideGitHubStarPrompt";
 
@@ -281,6 +282,7 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
     CGFloat _customFontSize;
     BBAppearanceMode _appearanceMode;
     BBThemeStyle _themeStyle;
+    BBPanelStyle _panelStyle;
     BBLanguage _language;
     BOOL _hideGitHubStarPrompt;
 }
@@ -398,6 +400,9 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
 
     NSInteger rawTheme = [_defaults objectForKey:kKeyThemeStyle] ? [_defaults integerForKey:kKeyThemeStyle] : BBThemeStyleNativeGlass;
     _themeStyle = (rawTheme >= BBThemeStyleNativeGlass && rawTheme <= BBThemeStyleWarmPaper) ? (BBThemeStyle)rawTheme : BBThemeStyleNativeGlass;
+
+    NSInteger rawPanelStyle = [_defaults objectForKey:kKeyPanelStyle] ? [_defaults integerForKey:kKeyPanelStyle] : BBPanelStyleFloating;
+    _panelStyle = (rawPanelStyle == BBPanelStyleNotch) ? BBPanelStyleNotch : BBPanelStyleFloating;
 
     NSInteger rawLang = [_defaults objectForKey:kKeyLanguage] ? [_defaults integerForKey:kKeyLanguage] : BBLanguageSystem;
     _language = (rawLang >= BBLanguageSystem && rawLang <= BBLanguageEnglish) ? (BBLanguage)rawLang : BBLanguageSystem;
@@ -834,6 +839,14 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
     }
     _themeStyle = themeStyle;
     [_defaults setInteger:_themeStyle forKey:kKeyThemeStyle];
+    [self notifyChanged];
+}
+
+- (BBPanelStyle)panelStyle { return _panelStyle; }
+
+- (void)setPanelStyle:(BBPanelStyle)panelStyle {
+    _panelStyle = (panelStyle == BBPanelStyleNotch) ? BBPanelStyleNotch : BBPanelStyleFloating;
+    [_defaults setInteger:_panelStyle forKey:kKeyPanelStyle];
     [self notifyChanged];
 }
 

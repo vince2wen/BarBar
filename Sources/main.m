@@ -378,6 +378,7 @@ static NSString * const kBarBarGitHubURL = @"https://github.com/vince2wen/BarBar
     BOOL _menuOpen;
     BOOL _inModal;
     NSUInteger _generation;
+    NSUInteger _animGeneration;
     NSUInteger _prefetchGen;
     NSRect _targetFrame;
 }
@@ -787,6 +788,19 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         si.tag = st;
         si.state = (s.themeStyle == st) ? NSControlStateValueOn : NSControlStateValueOff;
     }
+    [themeSub addItem:NSMenuItem.separatorItem];
+    NSMenuItem *panelStyleHdr = [themeSub addItemWithTitle:BBStr(@"展开样式", @"Panel Style") action:nil keyEquivalent:@""];
+    panelStyleHdr.enabled = NO;
+    NSArray<NSString *> *panelStyleTitles = @[
+        BBStr(@"悬浮浮层（默认 · 四圆角滑出）", @"Floating Popover (Default)"),
+        BBStr(@"贴顶刘海（贴合屏幕顶边展开）", @"Notch Attached")
+    ];
+    for (NSInteger ps = BBPanelStyleFloating; ps <= BBPanelStyleNotch; ps++) {
+        NSMenuItem *pi = [themeSub addItemWithTitle:panelStyleTitles[(NSUInteger)ps] action:@selector(selectPanelStyleAction:) keyEquivalent:@""];
+        pi.target = self;
+        pi.tag = ps;
+        pi.state = (s.panelStyle == ps) ? NSControlStateValueOn : NSControlStateValueOff;
+    }
     themeMenuItem.submenu = themeSub;
 
     // 2. 显示屏幕（多选）
@@ -1016,6 +1030,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 }
 - (void)selectAppearanceModeAction:(NSMenuItem *)sender { BBSettingsStore.sharedStore.appearanceMode = (BBAppearanceMode)sender.tag; }
 - (void)selectThemeStyleAction:(NSMenuItem *)sender { BBSettingsStore.sharedStore.themeStyle = (BBThemeStyle)sender.tag; }
+- (void)selectPanelStyleAction:(NSMenuItem *)sender { BBSettingsStore.sharedStore.panelStyle = (BBPanelStyle)sender.tag; }
 - (void)selectLanguageAction:(NSMenuItem *)sender { BBSettingsStore.sharedStore.language = (BBLanguage)sender.tag; }
 - (void)selectAllDisplaysAction:(id)sender { (void)sender; [BBSettingsStore.sharedStore selectAllDisplays]; }
 
@@ -1108,6 +1123,12 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         [BBWindowPreviewCache.sharedCache clear];
     }
     if (!_panel.visible) return;
+    _animGeneration++;
+    _expanding = NO;
+    _collapsing = NO;
+    [_drawer cancelAnimation];
+    _panel.alphaValue = 1.0;
+    [_drawer setExpanded:YES duration:0 completion:nil];
     if (_managing) {
         [self renderManageView];
     } else {
@@ -1185,13 +1206,28 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     });
 }
 
+- (CGFloat)floatingSlideOffset {
+    CGFloat band = MAX(18.0, MAX(NSStatusBar.systemStatusBar.thickness, _screen.safeAreaInsets.top));
+    return MAX(14.0, round(band * 0.55));
+}
+
 - (void)show:(NSScreen *)screen managing:(BOOL)managing animated:(BOOL)animated {
     if (!screen) return;
     [_idleCleanupTimer invalidate];
     _idleCleanupTimer = nil;
-    if (!_panel.visible || screen != _screen) [_drawer setExpanded:NO duration:0 completion:nil];
+    BOOL isFloating = (BBSettingsStore.sharedStore.panelStyle == BBPanelStyleFloating);
+    if (isFloating) {
+        [_drawer cancelAnimation];
+        _drawer.useWindowShadow = YES;
+        [_drawer setExpanded:YES duration:0 completion:nil];
+    } else {
+        _drawer.useWindowShadow = NO;
+        _panel.alphaValue = 1.0;
+        if (!_panel.visible || screen != _screen) [_drawer setExpanded:NO duration:0 completion:nil];
+    }
     _screen = screen;
     _generation++;
+    _animGeneration++;
     _expanding = NO;
     _collapsing = NO;
     _animatingRemoval = NO;
@@ -1224,9 +1260,45 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
     BOOL animOn = animated && BBSettingsStore.sharedStore.animationEnabled;
     NSTimeInterval dur = animOn ? (BBSettingsStore.sharedStore.expandDurationMs / 1000.0) : 0;
-    [_drawer layoutSubtreeIfNeeded];
-    [_panel orderFrontRegardless];
-    [self expandDrawerOver:dur];
+    if (isFloating) {
+        [_drawer layoutSubtreeIfNeeded];
+        if (dur >= 0.005) {
+            _expanding = YES;
+            NSRect finalFrame = _targetFrame;
+            NSRect startFrame = NSOffsetRect(finalFrame, 0, [self floatingSlideOffset]);
+            [_panel setFrame:startFrame display:YES];
+            _panel.alphaValue = 0.0;
+            [_panel orderFrontRegardless];
+            [_panel invalidateShadow];
+
+            NSUInteger animGen = _animGeneration;
+            __weak App *weakSelf = self;
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+                ctx.duration = dur;
+                ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+                [self->_panel.animator setFrame:finalFrame display:YES];
+                self->_panel.animator.alphaValue = 1.0;
+            } completionHandler:^{
+                App *strongSelf = weakSelf;
+                if (strongSelf && animGen == strongSelf->_animGeneration) {
+                    strongSelf->_expanding = NO;
+                    [strongSelf->_panel invalidateShadow];
+                    [strongSelf refreshRowTrackingAndHover];
+                }
+            }];
+        } else {
+            _panel.alphaValue = 1.0;
+            [_panel setFrame:_targetFrame display:YES];
+            [_panel orderFrontRegardless];
+            [_panel invalidateShadow];
+            [self refreshRowTrackingAndHover];
+        }
+    } else {
+        _panel.alphaValue = 1.0;
+        [_drawer layoutSubtreeIfNeeded];
+        [_panel orderFrontRegardless];
+        [self expandDrawerOver:dur];
+    }
 
     if (!managing) {
         if (usedFreshPrefetch) {
@@ -1237,6 +1309,17 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
             [self refresh];
         }
     }
+}
+
+- (void)refreshRowTrackingAndHover {
+    for (NSView *v in _rows.subviews) {
+        if ([v isKindOfClass:[BBInteractiveRow class]]) {
+            [v updateTrackingAreas];
+            BBCloseButton *cb = ((BBInteractiveRow *)v).closeButton;
+            if (cb) [cb updateTrackingAreas];
+        }
+    }
+    [self syncHoveredRowForScreenPoint:NSEvent.mouseLocation animated:NO];
 }
 
 - (void)syncHoveredRowForScreenPoint:(NSPoint)screenPoint animated:(BOOL)animated {
@@ -1269,21 +1352,42 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         App *strongSelf = weakSelf;
         if (!strongSelf) return;
         strongSelf->_expanding = NO;
-        // Refresh tracking areas after the animated clip finishes so AppKit delivers instant mouseEntered/Exited events.
-        for (NSView *v in strongSelf->_rows.subviews) {
-            if ([v isKindOfClass:[BBInteractiveRow class]]) {
-                [v updateTrackingAreas];
-                BBCloseButton *cb = ((BBInteractiveRow *)v).closeButton;
-                if (cb) [cb updateTrackingAreas];
-            }
-        }
-        [strongSelf syncHoveredRowForScreenPoint:NSEvent.mouseLocation animated:NO];
+        [strongSelf refreshRowTrackingAndHover];
     }];
 }
 
 - (void)cancelCollapseAndRestore {
     if (!_collapsing) return;
     _outside = 0;
+    BOOL isFloating = (BBSettingsStore.sharedStore.panelStyle == BBPanelStyleFloating);
+    if (isFloating) {
+        _collapsing = NO;
+        _animGeneration++;
+        NSRect finalFrame = _targetFrame;
+        NSTimeInterval dur = BBSettingsStore.sharedStore.animationEnabled
+            ? MIN(0.14, BBSettingsStore.sharedStore.expandDurationMs / 1000.0)
+            : 0;
+        if (dur >= 0.005) {
+            NSUInteger animGen = _animGeneration;
+            __weak App *weakSelf = self;
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+                ctx.duration = dur;
+                ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+                [self->_panel.animator setFrame:finalFrame display:YES];
+                self->_panel.animator.alphaValue = 1.0;
+            } completionHandler:^{
+                App *strongSelf = weakSelf;
+                if (strongSelf && animGen == strongSelf->_animGeneration) {
+                    [strongSelf->_panel invalidateShadow];
+                }
+            }];
+        } else {
+            [_panel setFrame:finalFrame display:YES];
+            _panel.alphaValue = 1.0;
+            [_panel invalidateShadow];
+        }
+        return;
+    }
     NSTimeInterval dur = BBSettingsStore.sharedStore.animationEnabled
         ? (BBSettingsStore.sharedStore.expandDurationMs / 1000.0)
         : 0;
@@ -1291,6 +1395,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 }
 
 - (void)hideImmediate {
+    _animGeneration++;
     _generation++;
     _expanding = NO;
     _collapsing = NO;
@@ -1305,7 +1410,9 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _toast.hidden = YES;
     [_drawer cancelAnimation];
     [_panel orderOut:nil];
-    [_drawer setExpanded:NO duration:0 completion:nil];
+    if (BBSettingsStore.sharedStore.panelStyle == BBPanelStyleNotch) {
+        [_drawer setExpanded:NO duration:0 completion:nil];
+    }
     // Release mounted row views & preview textures immediately while hidden.
     for (NSView *v in _rows.subviews.copy) [v removeFromSuperview];
     [self scheduleIdleCleanup];
@@ -1340,6 +1447,24 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     }
     _expanding = NO;
     _collapsing = YES;
+    if (BBSettingsStore.sharedStore.panelStyle == BBPanelStyleFloating) {
+        _animGeneration++;
+        NSUInteger animGen = _animGeneration;
+        NSRect endFrame = NSOffsetRect(_targetFrame, 0, [self floatingSlideOffset]);
+        __weak App *weakSelf = self;
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = dur;
+            ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
+            [self->_panel.animator setFrame:endFrame display:YES];
+            self->_panel.animator.alphaValue = 0.0;
+        } completionHandler:^{
+            App *strongSelf = weakSelf;
+            if (strongSelf && animGen == strongSelf->_animGeneration && strongSelf->_collapsing) {
+                [strongSelf hideImmediate];
+            }
+        }];
+        return;
+    }
     __weak App *weakSelf = self;
     [_drawer setExpanded:NO duration:dur completion:^{ [weakSelf hideImmediate]; }];
 }
@@ -1588,23 +1713,42 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     BBSettingsStore *settings = BBSettingsStore.sharedStore;
     BBThemePalette *palette = [settings resolvedPalette];
 
-    CGFloat compactW = hasHardwareNotch ? MIN(210.0, MAX(146.0, notch - 10.0)) : 120.0;
-    CGFloat pad = _drawer.shadowPadding;
-
-    // Always anchor flush to the physical top edge on both built-in and external displays.
-    _drawer.allCornersRounded = NO;
-    // NotchInk is solid #000000 throughout; other dark themes get a smooth #000000 gradient cap over the hardware notch.
-    _drawer.notchBlendHeight = (hasHardwareNotch && palette.isDark && settings.themeStyle != BBThemeStyleNotchInk)
-        ? _screen.safeAreaInsets.top
-        : 0.0;
-    _drawer.topInset = band;
-    _drawer.compactSize = NSMakeSize(compactW, hasHardwareNotch ? _screen.safeAreaInsets.top : 0.0);
-    _targetFrame = NSMakeRect(round(NSMidX(f) - w / 2.0), NSMaxY(f) - band - h, w, band + h);
-    NSRect winFrame = NSMakeRect(NSMinX(_targetFrame) - pad,
-                                 NSMinY(_targetFrame) - pad,
-                                 NSWidth(_targetFrame) + pad * 2.0,
-                                 NSHeight(_targetFrame) + pad);
-    if (!NSEqualRects(_panel.frame, winFrame)) [_panel setFrame:winFrame display:YES];
+    if (settings.panelStyle == BBPanelStyleFloating) {
+        // Default: Floating 4-corner rounded popover gliding smoothly out from the menu bar (v1.0.2 style).
+        _panel.hasShadow = YES;
+        _drawer.useWindowShadow = YES;
+        _drawer.shadowPadding = 0.0;
+        _drawer.allCornersRounded = YES;
+        _drawer.notchBlendHeight = 0.0;
+        _drawer.topInset = 0.0;
+        CGFloat top = NSMaxY(f) - band;
+        NSRect nextFrame = NSMakeRect(round(NSMidX(f) - w / 2.0), round(top - h), w, h);
+        BOOL sameTarget = NSEqualRects(_targetFrame, nextFrame);
+        _targetFrame = nextFrame;
+        if (!_collapsing && !(_expanding && sameTarget)) {
+            [_panel setFrame:_targetFrame display:YES];
+            [_panel invalidateShadow];
+        }
+    } else {
+        // Optional: Notch-attached drawer emerging flush from the physical top edge of the screen.
+        CGFloat compactW = hasHardwareNotch ? MIN(210.0, MAX(146.0, notch - 10.0)) : 120.0;
+        CGFloat pad = 32.0;
+        _panel.hasShadow = NO;
+        _drawer.useWindowShadow = NO;
+        _drawer.shadowPadding = pad;
+        _drawer.allCornersRounded = NO;
+        _drawer.notchBlendHeight = (hasHardwareNotch && palette.isDark && settings.themeStyle != BBThemeStyleNotchInk)
+            ? _screen.safeAreaInsets.top
+            : 0.0;
+        _drawer.topInset = band;
+        _drawer.compactSize = NSMakeSize(compactW, hasHardwareNotch ? _screen.safeAreaInsets.top : 0.0);
+        _targetFrame = NSMakeRect(round(NSMidX(f) - w / 2.0), NSMaxY(f) - band - h, w, band + h);
+        NSRect winFrame = NSMakeRect(NSMinX(_targetFrame) - pad,
+                                     NSMinY(_targetFrame) - pad,
+                                     NSWidth(_targetFrame) + pad * 2.0,
+                                     NSHeight(_targetFrame) + pad);
+        if (!NSEqualRects(_panel.frame, winFrame)) [_panel setFrame:winFrame display:YES];
+    }
 
     CGFloat switchW = 64.0;
     CGFloat switchX = round((w - switchW) / 2.0);

@@ -66,46 +66,6 @@ NSRect BBRevealRect(NSSize full, NSSize compact, CGFloat progress) {
     return BBRevealRectAxes(full, compact, px, py);
 }
 
-// maskImage clips the native backdrop as well as the view's own layers.
-static NSImage *bottomRoundedMask(NSInteger radius) {
-    NSInteger clamped = MIN(18, MAX(10, radius));
-    static NSImage *masks[9]; // Safe bounded cache for radii [10..18].
-    NSInteger idx = clamped - 10;
-    NSImage *mask = masks[idx];
-    if (!mask) {
-        CGFloat side = clamped * 2 + 2;
-        mask = [NSImage imageWithSize:NSMakeSize(side, side) flipped:NO drawingHandler:^BOOL(NSRect rect) {
-            [NSColor.blackColor setFill];
-            [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:clamped yRadius:clamped] fill];
-            NSRectFill(NSMakeRect(0, side / 2.0, side, side / 2.0));
-            return YES;
-        }];
-        mask.capInsets = NSEdgeInsetsMake(1, clamped, clamped, clamped);
-        mask.resizingMode = NSImageResizingModeStretch;
-        masks[idx] = mask;
-    }
-    return mask;
-}
-
-static NSImage *allRoundedMask(NSInteger radius) {
-    NSInteger clamped = MIN(18, MAX(10, radius));
-    static NSImage *masks[9]; // Safe bounded cache for radii [10..18].
-    NSInteger idx = clamped - 10;
-    NSImage *mask = masks[idx];
-    if (!mask) {
-        CGFloat side = clamped * 2 + 4;
-        mask = [NSImage imageWithSize:NSMakeSize(side, side) flipped:NO drawingHandler:^BOOL(NSRect rect) {
-            [NSColor.blackColor setFill];
-            [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:clamped yRadius:clamped] fill];
-            return YES;
-        }];
-        mask.capInsets = NSEdgeInsetsMake(clamped, clamped, clamped, clamped);
-        mask.resizingMode = NSImageResizingModeStretch;
-        masks[idx] = mask;
-    }
-    return mask;
-}
-
 static CGPathRef createBottomRoundedPath(CGRect r, CGFloat radius) {
     CGFloat rad = MIN(radius, MIN(r.size.width / 2.0, r.size.height / 2.0));
     CGMutablePathRef path = CGPathCreateMutable();
@@ -152,6 +112,7 @@ static CGPathRef createAllRoundedPath(CGRect r, CGFloat radius) {
         _surface.state = NSVisualEffectStateActive;
         _surface.blendingMode = NSVisualEffectBlendingModeBehindWindow;
         _surface.wantsLayer = YES;
+        _surface.layer.cornerCurve = kCACornerCurveContinuous;
         _surface.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
         _surface.layer.masksToBounds = YES;
         _surface.layer.borderWidth = 1.0;
@@ -214,6 +175,11 @@ static CGPathRef createAllRoundedPath(CGRect r, CGFloat radius) {
     self.needsLayout = YES;
 }
 
+- (void)setUseWindowShadow:(BOOL)useWindowShadow {
+    _useWindowShadow = useWindowShadow;
+    self.needsLayout = YES;
+}
+
 - (void)setShadowPadding:(CGFloat)shadowPadding {
     _shadowPadding = MAX(0.0, shadowPadding);
     self.needsLayout = YES;
@@ -230,33 +196,35 @@ static CGPathRef createAllRoundedPath(CGRect r, CGFloat radius) {
 }
 
 - (void)applyReveal {
-    CGFloat pad = _shadowPadding;
-    CGFloat topPad = _allCornersRounded ? 12.0 : 0.0;
+    CGFloat pad = _useWindowShadow ? 0.0 : _shadowPadding;
+    CGFloat topPad = (_allCornersRounded && !_useWindowShadow) ? 12.0 : 0.0;
     NSSize boundsSize = self.bounds.size;
     NSSize visualFull = NSMakeSize(MAX(0.0, boundsSize.width - pad * 2.0),
                                    MAX(0.0, boundsSize.height - pad - topPad));
-    NSRect relClip = BBRevealRectAxes(visualFull, _compactSize, _progressX, _progressY);
+    NSRect relClip = _useWindowShadow
+        ? NSMakeRect(0, 0, visualFull.width, visualFull.height)
+        : BBRevealRectAxes(visualFull, _compactSize, _progressX, _progressY);
     NSRect clip = NSMakeRect(relClip.origin.x + pad, relClip.origin.y + pad, relClip.size.width, relClip.size.height);
 
     CGFloat avgP = (_progressX + _progressY) * 0.5;
-    NSInteger radius = MIN(18, MAX(10, lround(11.0 + 7.0 * avgP)));
+    NSInteger radius = _useWindowShadow ? 16 : MIN(18, MAX(10, lround(11.0 + 7.0 * avgP)));
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     // Hide surface completely once alpha or height is negligible to eliminate any backdrop ghosting.
-    BOOL visibleSurface = (_surfaceAlpha > 0.01 && clip.size.height > 1.0 && clip.size.width > 1.0);
+    BOOL visibleSurface = _useWindowShadow
+        ? (clip.size.height > 1.0 && clip.size.width > 1.0)
+        : (_surfaceAlpha > 0.01 && clip.size.height > 1.0 && clip.size.width > 1.0);
     _surface.hidden = !visibleSurface;
     _surface.frame = clip;
-    _surface.alphaValue = visibleSurface ? _surfaceAlpha : 0.0;
+    _surface.alphaValue = _useWindowShadow ? 1.0 : (visibleSurface ? _surfaceAlpha : 0.0);
     _surface.layer.cornerRadius = radius;
     _surface.layer.maskedCorners = _allCornersRounded
         ? (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner)
         : (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner);
-    NSImage *mask = _allCornersRounded ? allRoundedMask(radius) : bottomRoundedMask(radius);
-    if (_surface.maskImage != mask) _surface.maskImage = mask;
 
     // Physical notch dark blend cap (solid #000000 across the hardware notch, fading smoothly into theme tint below).
-    BOOL showCap = (!_allCornersRounded && _notchBlendHeight > 0.5 && visibleSurface);
+    BOOL showCap = (!_allCornersRounded && !_useWindowShadow && _notchBlendHeight > 0.5 && visibleSurface);
     _notchCapView.hidden = !showCap;
     if (showCap) {
         CGFloat fadeSpan = 34.0;
@@ -268,20 +236,18 @@ static CGPathRef createAllRoundedPath(CGRect r, CGFloat radius) {
     }
 
     // Subtle 5pt settle lift while content fades in so cards glide naturally into place.
-    CGFloat settleOffset = (1.0 - _contentAlpha) * 5.0;
-    CGFloat headerInset = _allCornersRounded ? 0.0 : ((_topInset > 0.0) ? _topInset : _compactSize.height);
+    CGFloat settleOffset = _useWindowShadow ? 0.0 : ((1.0 - _contentAlpha) * 5.0);
+    CGFloat headerInset = (_allCornersRounded || _useWindowShadow) ? 0.0 : ((_topInset > 0.0) ? _topInset : _compactSize.height);
     CGFloat contentH = MAX(0.0, visualFull.height - headerInset);
     _content.frame = NSMakeRect(-relClip.origin.x, -relClip.origin.y + settleOffset, visualFull.width, contentH);
-    _content.alphaValue = _contentAlpha;
+    _content.alphaValue = _useWindowShadow ? 1.0 : _contentAlpha;
 
-    // GPU-driven tight shadow well inside shadowPadding (32pt >> 7.5pt radius -> 0 alpha at window boundary).
+    // GPU-driven tight shadow well inside shadowPadding (disabled when NSPanel renders native window shadow).
     _shadowLayer.frame = self.bounds;
-    CGFloat baseOpacity = _darkShadow ? 0.24f : 0.14f;
-    _shadowLayer.shadowOpacity = visibleSurface
-        ? (float)(baseOpacity * _surfaceAlpha * MIN(1.0, 0.35 + 0.65 * _progressY))
-        : 0.0f;
-    _shadowLayer.shadowRadius = _darkShadow ? 7.5 : 6.5;
-    if (visibleSurface) {
+    if (!_useWindowShadow && visibleSurface) {
+        CGFloat baseOpacity = _darkShadow ? 0.24f : 0.14f;
+        _shadowLayer.shadowOpacity = (float)(baseOpacity * _surfaceAlpha * MIN(1.0, 0.35 + 0.65 * _progressY));
+        _shadowLayer.shadowRadius = _darkShadow ? 7.5 : 6.5;
         CGPathRef sp = NULL;
         if (_allCornersRounded) {
             sp = createAllRoundedPath(clip, (CGFloat)radius);
@@ -293,6 +259,7 @@ static CGPathRef createAllRoundedPath(CGRect r, CGFloat radius) {
         _shadowLayer.shadowPath = sp;
         CGPathRelease(sp);
     } else {
+        _shadowLayer.shadowOpacity = 0.0f;
         _shadowLayer.shadowPath = NULL;
     }
     [CATransaction commit];

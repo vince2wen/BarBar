@@ -146,11 +146,13 @@ static void testSettingsStore(void) {
     s1.displayMode = BBDisplayModeGrid;
     s1.fontSize = 16.5;
 
-    // Appearance & Theme defaults and persistence
+    // Appearance, Theme & Panel Style defaults and persistence
     assert(s1.appearanceMode == BBAppearanceModeSystem);
     assert(s1.themeStyle == BBThemeStyleNativeGlass);
+    assert(s1.panelStyle == BBPanelStyleFloating);
     s1.appearanceMode = BBAppearanceModeLight;
     s1.themeStyle = BBThemeStyleWarmPaper;
+    s1.panelStyle = BBPanelStyleNotch;
 
     // Language setting defaults and persistence
     assert(s1.language == BBLanguageSystem);
@@ -168,6 +170,7 @@ static void testSettingsStore(void) {
     assert(fabs(s2.subtitleFontSize - 14.5) < 0.01);
     assert(s2.appearanceMode == BBAppearanceModeLight);
     assert(s2.themeStyle == BBThemeStyleWarmPaper);
+    assert(s2.panelStyle == BBPanelStyleNotch);
     assert(!s2.resolvedIsDark);
     BBThemePalette *pLight = [s2 resolvedPalette];
     assert(!pLight.isDark && pLight.panelTint != nil && pLight.primaryText != nil && pLight.activeBadgeBackground != nil);

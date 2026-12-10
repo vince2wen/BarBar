@@ -40,8 +40,13 @@ typedef NS_ENUM(NSInteger, BBAppearanceMode) {
 
 typedef NS_ENUM(NSInteger, BBThemeStyle) {
     BBThemeStyleNativeGlass = 0, // 方案 A · 原生液态玻璃（默认）
-    BBThemeStyleNotchInk = 1,    // 方案 B · 刘海一体极简
+    BBThemeStyleNotchInk = 1,    // 方案 B · 刘海一体极简（纯黑）
     BBThemeStyleWarmPaper = 2    // 方案 C · 暖纸 & 炭黑
+};
+
+typedef NS_ENUM(NSInteger, BBPanelStyle) {
+    BBPanelStyleFloating = 0, // 悬浮浮层（默认：四圆角，从菜单栏中下滑出）
+    BBPanelStyleNotch = 1     // 贴顶刘海展开（贴合屏幕顶边，双轴展开）
 };
 
 typedef NS_ENUM(NSInteger, BBLanguage) {
@@ -155,9 +160,10 @@ NSArray<BBDisplayOption *> *BBCurrentDisplayOptions(void);
 - (void)setCustomFontSize:(CGFloat)fontSize;
 - (void)applySavedCustomFontSize;
 
-// Appearance & Theme
+// Appearance, Theme & Panel Style
 @property(nonatomic, assign) BBAppearanceMode appearanceMode;
 @property(nonatomic, assign) BBThemeStyle themeStyle;
+@property(nonatomic, assign) BBPanelStyle panelStyle;
 - (BOOL)resolvedIsDark;
 - (BBThemePalette *)resolvedPalette;
 
