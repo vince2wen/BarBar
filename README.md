@@ -6,6 +6,10 @@ A native, lightweight macOS top-edge window & Chrome multi-profile switcher buil
 
 **[Live Landing Page](https://vince2wen.github.io/BarBar/)** · **[Download Latest DMG](https://github.com/vince2wen/BarBar/releases/latest/download/BarBar.dmg)**
 
+<p align="center">
+  <img src="docs/assets/preview-notch-ink.png" alt="BarBar — Pure-Black Notch Ink List Mode" width="880" />
+</p>
+
 ---
 
 ## Why BarBar
@@ -17,10 +21,28 @@ When juggling multiple Chrome profiles (Work, Personal, Research) alongside IDEs
 - **Add Chrome once** — every open Chrome window automatically displays its **Profile name** and page title.
 - **Click once** to raise that exact window on its original display (or restore it if minimized).
 - **Dual views**: switch between a compact **List** and **Horizontal Cards** with live `ScreenCaptureKit` window previews.
-- **Three native themes × Light & Dark**: *Native Glass* (default), *Notch Ink*, and *Warm Paper & Zinc*, following macOS appearance automatically.
+- **Three native themes**: *Native Glass* (default, Light & Dark), *Notch Ink (Pure Black)* matching the physical MacBook notch across Light & Dark desktops, and *Warm Paper & Zinc* (Light & Dark).
 - **Ultra-lightweight**: pure Objective-C, ~15 MB memory footprint, zero memory leaks, zero idle background polling.
 - **Thoughtful macOS UX**: automatically shows the Permission Guide on first launch when Accessibility is not yet granted, and re-opens the switcher panel when you double-click `BarBar.app` again.
-- **Highly configurable**: multi-display selection, independent S/M/L/Custom panel sizing, 4 millisecond timing controls, custom typography scale, and built-in **简体中文 / English** switching.
+- **Highly configurable**: mutually exclusive display selection (All Displays or a single display), independent S/M/L/Custom panel sizing, 4 millisecond timing controls, custom top trigger area, custom typography scale, and built-in **简体中文 / English** switching.
+
+---
+
+## Screenshots
+
+### Horizontal Cards · Live Window Previews
+Switch to Horizontal Cards mode via the centered header toggle for live `ScreenCaptureKit` thumbnails, active window highlight, and hover-to-close buttons.
+
+<p align="center">
+  <img src="docs/assets/preview-horizontal-cards.png" alt="BarBar — Horizontal Cards Mode with Live Previews" width="880" />
+</p>
+
+### Three Native Themes
+Choose between translucent **Native Glass**, pure physical-black **Notch Ink** (melts seamlessly into the MacBook notch even on Light desktops), and warm **Warm Paper & Zinc**.
+
+<p align="center">
+  <img src="docs/assets/preview-themes.png" alt="BarBar — Native Glass, Notch Ink, and Warm Paper Themes" width="880" />
+</p>
 
 ---
 
