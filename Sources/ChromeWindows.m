@@ -330,9 +330,12 @@ static NSArray<BBCard *> *readChromeCards(BBAppEntry *entry, NSRunningApplicatio
 
 static BBCard *readOrdinaryAppCard(BBAppEntry *entry, NSRunningApplication *running,
                                    id axApp, NSArray *validWindows) {
-    id chosen = nil;
-    id focusedOrMain = attr(axApp, kAXFocusedWindowAttribute) ?: attr(axApp, kAXMainWindowAttribute);
-    if (running.isActive && focusedOrMain && [validWindows containsObject:focusedOrMain]) {
+    // There is no focus decision to make for an inactive app with a single
+    // window. Avoid asking it for its focused/main window via Accessibility.
+    BOOL active = running.isActive;
+    id chosen = !active && validWindows.count == 1 ? validWindows.firstObject : nil;
+    id focusedOrMain = chosen ? nil : (attr(axApp, kAXFocusedWindowAttribute) ?: attr(axApp, kAXMainWindowAttribute));
+    if (active && focusedOrMain && [validWindows containsObject:focusedOrMain]) {
         chosen = focusedOrMain;
         @synchronized (stateLock()) {
             lastWindowByPID()[@(running.processIdentifier)] = focusedOrMain;

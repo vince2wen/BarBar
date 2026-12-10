@@ -59,12 +59,16 @@
     _iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(round((frame.size.width - 11.0) / 2.0),
                                                               round((frame.size.height - 11.0) / 2.0),
                                                               11.0, 11.0)];
-    NSImage *img = [NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:@"Close"];
-    NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:9.0 weight:NSFontWeightBold];
-    _iconView.image = [img imageWithSymbolConfiguration:cfg];
+    static NSImage *closeIcon;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSImage *img = [NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:@"Close"];
+        closeIcon = [img imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:9 weight:NSFontWeightBold]];
+    });
+    _iconView.animates = NO;
+    _iconView.image = closeIcon;
     _iconView.imageScaling = NSImageScaleProportionallyDown;
     [self addSubview:_iconView];
-    [self updateAppearance];
     return self;
 }
 
@@ -81,7 +85,7 @@
 }
 
 - (void)updateAppearance {
-    BBThemePalette *p = _palette ?: [BBSettingsStore.sharedStore resolvedPalette];
+    BBThemePalette *p = _palette;
     if (_pressed) {
         self.layer.backgroundColor = [NSColor colorWithSRGBRed:0.86 green:0.18 blue:0.15 alpha:0.96].CGColor;
         self.layer.borderWidth = 0;
@@ -156,6 +160,8 @@
 @property(nonatomic, assign) SEL clickAction;
 @property(nonatomic, weak) BBCloseButton *closeButton;
 @property(nonatomic, weak) NSView *hoverFadeOutView;
+@property(nonatomic, weak) NSView *previewBox;
+@property(nonatomic, weak) NSImageView *previewPlaceholder;
 - (void)setHoveredState:(BOOL)hovered animated:(BOOL)animated;
 @end
 
@@ -169,7 +175,6 @@
     if (!self) return nil;
     self.wantsLayer = YES;
     self.layer.cornerRadius = 10;
-    [self updateAppearance];
     return self;
 }
 
@@ -199,7 +204,7 @@
 }
 
 - (void)updateAppearance {
-    BBThemePalette *p = _palette ?: [BBSettingsStore.sharedStore resolvedPalette];
+    BBThemePalette *p = _palette;
     if (_pressed) {
         self.layer.backgroundColor = p.cardPressedBackground.CGColor;
     } else if (_hovered) {
@@ -370,6 +375,10 @@ static NSString * const kBarBarGitHubURL = @"https://github.com/vince2wen/BarBar
     NSTimeInterval _toastUntil;
     BOOL _busy;
     BOOL _selecting;
+    BOOL _viewportRefreshQueued;
+    NSRange _mountedCardRange;
+    NSUInteger _cardColumns;
+    CGFloat _cardStride;
     BOOL _prefetching;
     BOOL _animatingRemoval;
     BOOL _suppress;
@@ -530,6 +539,9 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _rows = [FlippedRows new];
     _scroll.documentView = _rows;
     [_drawer.content addSubview:_scroll];
+    _scroll.contentView.postsBoundsChangedNotifications = YES;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(cardViewportChanged:)
+                                               name:NSViewBoundsDidChangeNotification object:_scroll.contentView];
 
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
                                                        selector:@selector(workspaceAppActivated:)
@@ -1202,8 +1214,8 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
             NSString *message = nil;
             NSArray<BBCard *> *fresh = BBReadCardsForEntries(entries, previous, &message);
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (pGen != self->_prefetchGen) return;
                 self->_prefetching = NO;
+                if (pGen != self->_prefetchGen) return;
                 self->_prefetchedCards = fresh;
                 self->_prefetchedMessage = message ?: @"";
                 self->_prefetchedAt = now();
@@ -1421,6 +1433,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     }
     // Release mounted row views & preview textures immediately while hidden.
     for (NSView *v in _rows.subviews.copy) [v removeFromSuperview];
+    [BBWindowPreviewCache.sharedCache clear];
     [self scheduleIdleCleanup];
 }
 
@@ -1515,7 +1528,6 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
             _hotPendingScreen = nil;
             _hotEnteredAt = 0;
             _prefetchGen++;
-            _prefetching = NO;
             _prefetchedCards = nil;
             _prefetchedMessage = nil;
         }
@@ -1580,18 +1592,60 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
 #pragma mark - Refresh & Previews
 
-- (void)requestPreviewsForCurrentCards {
-    if (_managing || !_panel.visible) return;
-    if (BBSettingsStore.sharedStore.displayMode != BBDisplayModeGrid) return;
-    if (!BBHasScreenCapturePermission()) return;
+- (NSRange)cardRangeInViewport:(NSRect)rect padding:(NSUInteger)padding {
+    if (!_cards.count || !_cardColumns || _cardStride <= 0) return NSMakeRange(0, 0);
+    NSInteger bands = (NSInteger)((_cards.count + _cardColumns - 1) / _cardColumns);
+    NSInteger first = MIN(bands - 1, MAX(0, (NSInteger)floor(NSMinY(rect) / _cardStride) - (NSInteger)padding));
+    NSInteger end = MIN(bands, MAX(first + 1, (NSInteger)ceil(NSMaxY(rect) / _cardStride) + (NSInteger)padding));
+    NSUInteger start = first * _cardColumns;
+    return NSMakeRange(start, MIN(_cards.count, end * _cardColumns) - start);
+}
 
+- (void)cardViewportChanged:(NSNotification *)note {
+    (void)note;
+    if (_viewportRefreshQueued || !_panel.visible || _managing) return;
+    _viewportRefreshQueued = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_viewportRefreshQueued = NO;
+        if (!self->_panel.visible || self->_managing || self->_collapsing) return;
+        NSRange visible = [self cardRangeInViewport:self->_scroll.documentVisibleRect padding:0];
+        if (visible.length && !NSEqualRanges(NSIntersectionRange(visible, self->_mountedCardRange), visible))
+            [self renderCards:self->_cards message:self->_empty.stringValue];
+        if (BBSettingsStore.sharedStore.displayMode == BBDisplayModeGrid) [self requestPreviewsForCurrentCards];
+    });
+}
+
+- (void)syncGridImages {
+    NSRect viewport = _scroll.documentVisibleRect;
+    BBWindowPreviewCache *cache = BBWindowPreviewCache.sharedCache;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (BBInteractiveRow *tile in _rows.subviews) {
+        CALayer *layer = tile.previewBox.layer;
+        if (!layer) continue;
+        NSImage *image = (!tile.card.isMinimized && NSIntersectsRect(tile.frame, viewport))
+            ? [cache cachedImageForWindowID:tile.card.windowID] : nil;
+        id previous = layer.contents;
+        if (previous == image) continue;
+        layer.contents = image;
+        if (!previous || !image) tile.previewPlaceholder.hidden = (image != nil);
+    }
+    [CATransaction commit];
+}
+
+- (void)requestPreviewsForCurrentCards {
+    if (_managing || !_panel.visible || BBSettingsStore.sharedStore.displayMode != BBDisplayModeGrid) return;
+    NSRect viewport = _scroll.documentVisibleRect;
+    NSMutableArray<BBCard *> *visible = [NSMutableArray array];
+    for (BBInteractiveRow *tile in _rows.subviews) {
+        if (tile.card.windowID && !tile.card.isMinimized && NSIntersectsRect(tile.frame, viewport)) [visible addObject:tile.card];
+    }
     NSUInteger gen = _generation;
-    NSArray<BBCard *> *snapshot = _cards.copy;
-    [BBWindowPreviewCache.sharedCache refreshPreviewsForCards:snapshot onUpdate:^{
-        if (gen != self->_generation || !self->_panel.visible || self->_managing) return;
-        if (BBSettingsStore.sharedStore.displayMode != BBDisplayModeGrid) return;
-        [self renderCards:self->_cards ?: @[] message:self->_empty.stringValue];
+    [BBWindowPreviewCache.sharedCache refreshPreviewsForCards:visible onUpdate:^{
+        if (gen != self->_generation || !self->_panel.visible || self->_managing || BBSettingsStore.sharedStore.displayMode != BBDisplayModeGrid) return;
+        [self syncGridImages]; // Only pixels changed, not layout, titles or click targets.
     }];
+    [self syncGridImages]; // Drop evicted/offscreen layers even when no capture was needed.
 }
 
 - (void)applyFreshCards:(NSArray<BBCard *> *)fresh message:(NSString *)message {
@@ -1886,12 +1940,18 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     for (NSView *v in _rows.subviews.copy) [v removeFromSuperview];
     CGFloat rw = _scroll.contentSize.width;
     _rows.frame = NSMakeRect(0, 0, rw, contentH);
+    [_scroll.contentView scrollToPoint:NSMakePoint(0, MAX(0, MIN(scrollY, contentH - visibleListH)))];
+    [_scroll reflectScrolledClipView:_scroll.contentView];
+    _cardColumns = mode == BBDisplayModeGrid ? MAX(1, gridCols) : 1;
+    _cardStride = mode == BBDisplayModeGrid ? gridCardH + gridGap : listRowH;
+    // Keep the full scroll extent, but mount only the viewport and one band on each side.
+    _mountedCardRange = [self cardRangeInViewport:_scroll.documentVisibleRect padding:1];
 
     if (mode == BBDisplayModeGrid) {
         // Recompute card width against actual scroll clip width (accounts for scroller if visible)
         CGFloat actualCardW = floor((rw - (gridCols - 1) * gridGap) / MAX(1, gridCols));
         CGFloat previewH = round((actualCardW - 14.0) * 0.60);
-        for (NSUInteger i = 0; i < cards.count; i++) {
+        for (NSUInteger i = _mountedCardRange.location; i < NSMaxRange(_mountedCardRange); i++) {
             BBCard *c = cards[i];
             NSUInteger col = i % gridCols;
             NSUInteger r = i / gridCols;
@@ -1917,30 +1977,22 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
             previewBox.layer.backgroundColor = palette.previewBackdrop.CGColor;
             [tile addSubview:previewBox];
 
-            NSImage *thumb = c.isMinimized ? nil : [BBWindowPreviewCache.sharedCache cachedImageForWindowID:c.windowID];
-            if (thumb) {
-                NSView *imgHost = [[NSView alloc] initWithFrame:previewBox.bounds];
-                imgHost.wantsLayer = YES;
-                imgHost.layer.contents = thumb;
-                imgHost.layer.contentsGravity = kCAGravityResizeAspectFill;
-                imgHost.layer.masksToBounds = YES;
-                [previewBox addSubview:imgHost];
-            } else {
-                CGFloat bigIcon = MIN(42.0, previewH * 0.45);
-                NSImageView *placeholderIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(
-                    round((previewFrame.size.width - bigIcon) / 2.0),
-                    round((previewFrame.size.height - bigIcon) / 2.0) + (c.isMinimized ? 8 : 0),
-                    bigIcon, bigIcon)];
-                placeholderIcon.image = c.icon;
-                placeholderIcon.imageScaling = NSImageScaleProportionallyUpOrDown;
-                [previewBox addSubview:placeholderIcon];
-
-                if (c.isMinimized) {
-                    NSTextField *minTag = makeLabel(BBStr(@"已最小化", @"Minimized"), 10.5, NSFontWeightMedium, palette.secondaryText);
-                    minTag.alignment = NSTextAlignmentCenter;
-                    minTag.frame = NSMakeRect(6, 8, previewFrame.size.width - 12, 14);
-                    [previewBox addSubview:minTag];
-                }
+            previewBox.layer.contentsGravity = kCAGravityResizeAspectFill;
+            tile.previewBox = previewBox;
+            CGFloat bigIcon = MIN(42.0, previewH * 0.45);
+            NSImageView *placeholder = [[NSImageView alloc] initWithFrame:NSMakeRect(
+                round((previewFrame.size.width - bigIcon) / 2.0),
+                round((previewFrame.size.height - bigIcon) / 2.0) + (c.isMinimized ? 8 : 0),
+                bigIcon, bigIcon)];
+            placeholder.image = c.icon;
+            placeholder.imageScaling = NSImageScaleProportionallyUpOrDown;
+            [previewBox addSubview:placeholder];
+            tile.previewPlaceholder = placeholder;
+            if (c.isMinimized) {
+                NSTextField *minTag = makeLabel(BBStr(@"已最小化", @"Minimized"), 10.5, NSFontWeightMedium, palette.secondaryText);
+                minTag.alignment = NSTextAlignmentCenter;
+                minTag.frame = NSMakeRect(6, 8, previewFrame.size.width - 12, 14);
+                [previewBox addSubview:minTag];
             }
 
             if (c.isActive) {
@@ -1994,7 +2046,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         CGFloat pLineH = ceil(primaryFont * 1.32);
         CGFloat sLineH = ceil(subFont * 1.32);
 
-        for (NSUInteger i = 0; i < cards.count; i++) {
+        for (NSUInteger i = _mountedCardRange.location; i < NSMaxRange(_mountedCardRange); i++) {
             BBCard *c = cards[i];
             BBInteractiveRow *row = [[BBInteractiveRow alloc] initWithFrame:NSMakeRect(0, i * listRowH + 2, rw, listRowH - 5)];
             row.card = c;
@@ -2052,13 +2104,12 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         }
     }
 
-    [_scroll.contentView scrollToPoint:NSMakePoint(0, MAX(0, MIN(scrollY, MAX(0, _rows.frame.size.height - visibleListH))))];
-    [_scroll reflectScrolledClipView:_scroll.contentView];
-
+    if (mode == BBDisplayModeGrid) [self syncGridImages];
     [self syncHoveredRowForScreenPoint:NSEvent.mouseLocation animated:NO];
 }
 
 - (void)renderManageView {
+    [BBWindowPreviewCache.sharedCache clear];
     NSArray<BBManageItem *> *items = _manageItems ?: @[];
     BBSettingsStore *settings = BBSettingsStore.sharedStore;
     BBThemePalette *palette = [settings resolvedPalette];

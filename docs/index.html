@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="BarBar — Hover at the top of your Mac screen to switch apps and Chrome profiles in one click. Native Objective-C, 15 MB memory.">
+  <meta name="description" content="BarBar — Hover at the top of your Mac screen to switch apps and Chrome profiles in one click. Native Objective-C, bounded window previews.">
   <title>BarBar — Top-Bar Window &amp; Chrome Profile Switcher for macOS</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <style>
@@ -1562,9 +1562,9 @@
           },
           {
             id: "native",
-            ic: "ic-perf", icHtml: "15M",
-            name: "15 MB 原生轻量与定制",
-            sub: "零泄漏 · 多屏多选 · 毫秒级手势调节",
+            ic: "ic-perf", icHtml: "4MiB",
+            name: "按需预览与外观定制",
+            sub: "预览缓存有上限 · 多屏多选 · 手势时间可调",
             tab: "性能与定制"
           }
         ],
@@ -1572,11 +1572,11 @@
         heroLead: "专为多 Chrome 账号、IDE 与高频工具打造的 macOS 顶部切窗器。鼠标移至屏幕顶部中央瞬间展开，不抢焦点，点一下直接切回原屏对应窗口。",
         dlBtn: "下载 macOS 版",
         ghBtn: "查看源码",
-        sysNote: "macOS 14+ · Apple Silicon & Intel · 原生 Objective-C · 常驻约 15 MB",
+        sysNote: "macOS 14+ · Apple Silicon & Intel · 原生 Objective-C · 按需截图",
         stats: [
-          { val: "15 MB", lbl: "实测常驻内存 · 0 Leaks" },
+          { val: "4 MiB", lbl: "预览位图缓存上限" },
           { val: "1 Click", lbl: "精准直达指定 Chrome 窗口" },
-          { val: "0 ms", lbl: "热区预读 · 已关窗口不闪现" }
+          { val: "2", lbl: "最多同时截图" }
         ],
         previewTitle: "核心能力",
         previewCount: "4 项特性",
@@ -1613,12 +1613,12 @@
 
         perfKicker: "原生工程",
         perfTitle: "纯原生 Objective-C 打造，轻到几乎感觉不到存在。",
-        perfSub: "没有 Electron 壳子，没有后台高频轮询。空闲 25 秒自动回收预览缓存，经 leaks 与 footprint 实测稳定 15 MB、零内存泄漏。",
-        barTitle: "实测常驻内存对比（越低越轻）",
+        perfSub: "只给可见窗口截图，同时最多截两张。收起面板时立即丢弃预览图；即使系统随后才返回截图，也不会重新占用缓存。进程总内存还包括 AppKit 和系统缓冲。",
+        barTitle: "各状态下的预览位图缓存上限",
         bars: [
-          { name: "BarBar（原生 Objective-C + AppKit）", val: "15 MB · 0 Leaks", pct: 11, heavy: false },
-          { name: "常见多窗口工具（常驻预览缓存）", val: "~80–120 MB", pct: 58, heavy: true },
-          { name: "Electron 类桌面效率工具", val: "~180–300 MB", pct: 100, heavy: true }
+          { name: "横向卡片 · 已展开", val: "≤ 4 MiB", pct: 100, heavy: false },
+          { name: "列表模式", val: "0 B", pct: 0, heavy: false },
+          { name: "面板已收起", val: "0 B", pct: 0, heavy: false }
         ],
         specs: [
           "多显示器自由勾选：所有屏幕跟随鼠标，或只启用指定屏幕",
@@ -1671,9 +1671,9 @@
           },
           {
             id: "native",
-            ic: "ic-perf", icHtml: "15M",
-            name: "15 MB Native & Configurable",
-            sub: "Zero leaks · Multi-display · Custom timing",
+            ic: "ic-perf", icHtml: "4MiB",
+            name: "On-demand previews & customization",
+            sub: "Bounded preview cache · Multi-display · Custom timing",
             tab: "Native & Specs"
           }
         ],
@@ -1681,11 +1681,11 @@
         heroLead: "A native macOS top-edge window switcher built for multi-profile Chrome, IDEs, and daily tools. Hover top-center to unfold without stealing focus, then click once to raise the exact window on its own display.",
         dlBtn: "Download for macOS",
         ghBtn: "View Source",
-        sysNote: "macOS 14+ · Apple Silicon & Intel · Native Objective-C · ~15 MB memory",
+        sysNote: "macOS 14+ · Apple Silicon & Intel · Native Objective-C · On-demand capture",
         stats: [
-          { val: "15 MB", lbl: "Measured RAM · 0 leaks" },
+          { val: "4 MiB", lbl: "Preview bitmap cache limit" },
           { val: "1 Click", lbl: "Any Chrome profile window" },
-          { val: "0 ms", lbl: "Hotzone prefetch · no flash" }
+          { val: "2", lbl: "Simultaneous capture limit" }
         ],
         previewTitle: "Highlights",
         previewCount: "4 features",
@@ -1722,12 +1722,12 @@
 
         perfKicker: "Native Engineering",
         perfTitle: "Pure Objective-C. Light enough to forget it's running.",
-        perfSub: "No Electron runtime, no idle background polling. Preview caches auto-evict after 25s idle — verified with macOS footprint and leaks at 15 MB and 0 leaked bytes.",
-        barTitle: "Measured Memory Footprint (Lower is Better)",
+        perfSub: "Only visible windows are captured, two at a time. Hiding the panel drops its previews immediately; late screenshots cannot refill the cache. AppKit and system buffers also contribute to total process memory.",
+        barTitle: "Preview bitmap cache limit by panel state",
         bars: [
-          { name: "BarBar (Native Objective-C + AppKit)", val: "15 MB · 0 Leaks", pct: 11, heavy: false },
-          { name: "Typical Window Switchers (always-on caches)", val: "~80–120 MB", pct: 58, heavy: true },
-          { name: "Electron Desktop Utilities", val: "~180–300 MB", pct: 100, heavy: true }
+          { name: "Grid open", val: "≤ 4 MiB", pct: 100, heavy: false },
+          { name: "List mode", val: "0 B", pct: 0, heavy: false },
+          { name: "Panel hidden", val: "0 B", pct: 0, heavy: false }
         ],
         specs: [
           "Multi-display control: follow pointer across all screens, or pick specific monitors",

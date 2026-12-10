@@ -23,7 +23,7 @@ When juggling multiple Chrome profiles (Work, Personal, Research) alongside IDEs
 - **Keep a running app within reach**: close the last window of an app you've added, and its card stays. Click it to ask the app to reopen a window, just like clicking its Dock icon. Quitting hides the card without removing the app from your selection. Chrome also falls back to one app card when its last window closes.
 - **Dual views**: switch between a compact **List** and **Horizontal Cards** with live `ScreenCaptureKit` window previews.
 - **Three native themes**: *Native Glass* (default, Light & Dark), *Notch Ink (Pure Black)* matching the physical MacBook notch across Light & Dark desktops, and *Warm Paper & Zinc* (Light & Dark).
-- **Ultra-lightweight**: pure Objective-C, ~15 MB memory footprint, zero memory leaks, zero idle background polling.
+- **Bounded previews**: only visible tiles request screenshots, at most two at once. BarBar keeps at most **4 MiB of decoded preview bitmaps** in its cache and discards them when the panel hides. This is not a limit on total macOS process memory. [Measure it locally](docs/performance.md).
 - **Thoughtful macOS UX**: automatically shows the Permission Guide on first launch when Accessibility is not yet granted, and re-opens the switcher panel when you double-click `BarBar.app` again.
 - **Highly configurable**: mutually exclusive display selection (All Displays or a single display), independent S/M/L/Custom panel sizing, 4 millisecond timing controls, custom top trigger area, custom typography scale, and built-in **简体中文 / English** switching.
 

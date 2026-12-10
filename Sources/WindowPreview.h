@@ -7,6 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 BOOL BBHasScreenCapturePermission(void);
 BOOL BBRequestScreenCapturePermission(void);
 
+// Called on the main thread with the visible cards; completion is also on main.
 @interface BBWindowPreviewCache : NSObject
 + (instancetype)sharedCache;
 - (nullable NSImage *)cachedImageForWindowID:(CGWindowID)windowID;
