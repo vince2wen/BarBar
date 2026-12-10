@@ -38,6 +38,7 @@ COMMON_FLAGS=(
 
 SRC_CORE=(
   Sources/AppStore.m
+  Sources/NotchReveal.m
   Sources/SettingsStore.m
   Sources/ChromeWindows.m
 )

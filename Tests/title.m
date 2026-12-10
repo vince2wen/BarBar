@@ -1,8 +1,44 @@
 #import "AppStore.h"
 #import "ChromeWindows.h"
+#import "NotchReveal.h"
 #import "SettingsStore.h"
 #import <assert.h>
 #import <math.h>
+
+static void testNotchGeometry(void) {
+    // Offset monitor with explicit trigger depth (32 pt).
+    NSRect hot = BBHoverTriggerRect(NSMakeRect(-1440, 100, 1440, 900), 220, 32);
+    assert(!NSMouseInRect(NSMakePoint(-720, 967), hot, NO));
+    assert(NSMouseInRect(NSMakePoint(-720, 969), hot, NO));
+    assert(NSMouseInRect(NSMakePoint(-720, 1000), hot, NO));
+    assert(!NSMouseInRect(NSMakePoint(-720, 1001), hot, NO));
+    assert(!NSMouseInRect(NSMakePoint(-600, 999), hot, NO));
+    assert(NSHeight(BBHoverTriggerRect(NSMakeRect(0, 0, 800, 600), 220, 16)) == 16);
+    assert(NSHeight(BBHoverTriggerRect(NSMakeRect(0, 0, 800, 600), 220, 1)) == 4);
+
+    // 2-axis reveal: stays anchored to top-center; horizontal leads expand, vertical leads collapse.
+    NSSize full = NSMakeSize(480, 408), compact = NSMakeSize(160, 32);
+    CGFloat px = 0, py = 0, ca = 0, sa = 0;
+    BBNotchRevealEvaluate(0.0, YES, &px, &py, &ca, &sa);
+    assert(fabs(px) < 1e-6 && fabs(py) < 1e-6 && fabs(ca) < 1e-6 && fabs(sa) < 1e-6);
+    BBNotchRevealEvaluate(0.25, YES, &px, &py, &ca, &sa);
+    assert(px > py + 0.15); // Horizontal unfurl visibly leads vertical drop
+    BBNotchRevealEvaluate(1.0, YES, &px, &py, &ca, &sa);
+    assert(fabs(px - 1.0) < 1e-6 && fabs(py - 1.0) < 1e-6 && fabs(ca - 1.0) < 1e-6 && fabs(sa - 1.0) < 1e-6);
+
+    BBNotchRevealEvaluate(0.35, NO, &px, &py, &ca, &sa);
+    assert(py < px - 0.10); // Height tucks up before width pulls back to notch
+    BBNotchRevealEvaluate(1.0, NO, &px, &py, &ca, &sa);
+    assert(fabs(px) < 1e-6 && fabs(py) < 1e-6 && fabs(ca) < 1e-6 && fabs(sa) < 1e-6);
+
+    for (int step = 0; step <= 100; step++) {
+        CGFloat p = step / 100.0;
+        NSRect clip = BBRevealRectAxes(full, compact, p, p);
+        assert(fabs(NSMaxY(clip) - 408) < 1e-6 && fabs(NSMidX(clip) - 240) < 1e-6);
+        assert(fabs(NSWidth(clip) - (160 + 320 * p)) < 1e-6);
+        assert(fabs(NSHeight(clip) - (32 + 376 * p)) < 1e-6);
+    }
+}
 
 static void testTitleParsing(void) {
     NSString *page = nil, *profile = nil;
@@ -84,18 +120,18 @@ static void testSettingsStore(void) {
     assert([s1 sizePresetForMode:BBDisplayModeList] == BBWindowSizePresetMedium);
     assert([s1 sizePresetForMode:BBDisplayModeGrid] == BBWindowSizePresetMedium);
     assert(s1.currentTimingPreset == BBTimingPresetStandard);
+    assert(s1.animationEnabled == YES);
+    assert(s1.triggerZonePreset == BBTriggerZonePresetFull);
     assert(fabs(s1.fontSize - 13.0) < 0.01);
 
-    // Multi-display toggle: All -> [101] -> [101, 202] -> [202] -> back to All
-    [s1 toggleDisplayID:101];
+    // Mutually exclusive display selection: All -> [101] -> [202] -> All
+    [s1 selectSingleDisplayID:101];
     assert(!s1.useAllDisplays);
     assert([s1 isDisplayIDSelected:101] && ![s1 isDisplayIDSelected:202]);
-    [s1 toggleDisplayID:202];
-    assert([s1 isDisplayIDSelected:101] && [s1 isDisplayIDSelected:202]);
-    [s1 toggleDisplayID:101];
+    [s1 selectSingleDisplayID:202];
     assert(![s1 isDisplayIDSelected:101] && [s1 isDisplayIDSelected:202]);
-    [s1 toggleDisplayID:202];
-    assert(s1.useAllDisplays);
+    [s1 selectAllDisplays];
+    assert(s1.useAllDisplays && ![s1 isDisplayIDSelected:101] && ![s1 isDisplayIDSelected:202]);
 
     // Independent list & grid custom sizes with clamping
     [s1 setCustomSize:NSMakeSize(500, 480) forMode:BBDisplayModeList];
@@ -139,8 +175,16 @@ static void testSettingsStore(void) {
     for (NSInteger st = BBThemeStyleNativeGlass; st <= BBThemeStyleWarmPaper; st++) {
         BBThemePalette *pl = [BBThemePalette paletteForStyle:(BBThemeStyle)st dark:NO];
         BBThemePalette *pd = [BBThemePalette paletteForStyle:(BBThemeStyle)st dark:YES];
-        assert(!pl.isDark && pd.isDark);
+        if (st == BBThemeStyleNotchInk) {
+            // Notch Ink stays pure physical black (#000000) in both Light and Dark system modes.
+            assert(pl.isDark && pd.isDark);
+            assert(pl.panelTint.alphaComponent >= 0.99 && pl.panelTint.redComponent < 0.01 &&
+                   pl.panelTint.greenComponent < 0.01 && pl.panelTint.blueComponent < 0.01);
+        } else {
+            assert(!pl.isDark && pd.isDark);
+        }
         assert(pl.panelTint && pd.panelTint && pl.cardBackground && pd.cardBackground);
+        assert(pl.cardHoverBackground && pd.cardHoverBackground && pl.cardHoverBorder && pd.cardHoverBorder);
     }
 
     // Dimension text parser
@@ -151,14 +195,47 @@ static void testSettingsStore(void) {
 
     assert(s2.hideGitHubStarPrompt == NO);
     s2.hideGitHubStarPrompt = YES;
+    s2.animationEnabled = NO;
+    [s2 setCustomTriggerWidth:320 height:26];
+    [s2 setCustomFontSize:14.5];
+
+    // Switch away to system presets -> custom values must NEVER be lost!
+    [s2 applyTimingPreset:BBTimingPresetStandard];
+    assert(s2.currentTimingPreset == BBTimingPresetStandard);
+    assert(s2.expandDurationMs == 280 && s2.collapseDurationMs == 200);
+    assert(s2.hasCustomTimings && s2.customHoverOpenDelayMs == 30 && s2.customExpandDurationMs == 100);
+    [s2 setSizePreset:BBWindowSizePresetMedium forMode:BBDisplayModeList];
+    s2.triggerZonePreset = BBTriggerZonePresetFull;
+    s2.fontSize = 13.0;
+
+    // Reload from NSUserDefaults and switch back to Custom -> exact saved custom values restored!
     BBSettingsStore *s3 = [[BBSettingsStore alloc] initWithUserDefaults:defaults];
     assert(s3.hideGitHubStarPrompt == YES);
+    assert(s3.animationEnabled == NO);
+    assert(s3.currentTimingPreset == BBTimingPresetStandard);
+    assert(s3.hasCustomTimings);
+    [s3 applyTimingPreset:BBTimingPresetCustom];
+    assert(s3.hoverOpenDelayMs == 30 && s3.expandDurationMs == 100 && s3.hoverCloseDelayMs == 250 && s3.collapseDurationMs == 120);
+
+    assert([s3 hasCustomSizeForMode:BBDisplayModeList]);
+    [s3 setSizePreset:BBWindowSizePresetCustom forMode:BBDisplayModeList];
+    assert(fabs([s3 customSizeForMode:BBDisplayModeList].width - 500.0) < 0.01);
+
+    assert(s3.hasCustomTriggerZone);
+    s3.triggerZonePreset = BBTriggerZonePresetCustom;
+    assert(fabs(s3.customTriggerWidth - 320.0) < 0.01);
+    assert(fabs(s3.customTriggerHeight - 26.0) < 0.01);
+
+    assert(s3.hasCustomFontSize && fabs(s3.customFontSize - 14.5) < 0.01);
+    [s3 applySavedCustomFontSize];
+    assert(fabs(s3.fontSize - 14.5) < 0.01);
 
     [defaults removePersistentDomainForName:suite];
 }
 
 int main(void) {
     @autoreleasepool {
+        testNotchGeometry();
         testTitleParsing();
         testAppStorePersistence();
         testSettingsStore();

@@ -1,5 +1,6 @@
 #import "AppStore.h"
 #import "ChromeWindows.h"
+#import "NotchReveal.h"
 #import "PermissionGuide.h"
 #import "SettingsStore.h"
 #import "WindowPreview.h"
@@ -9,6 +10,8 @@
 @implementation BBPanel
 - (BOOL)canBecomeKeyWindow { return NO; }
 - (BOOL)canBecomeMainWindow { return NO; }
+// The reveal is intentionally attached to the physical screen edge, over the menu bar.
+- (NSRect)constrainFrameRect:(NSRect)frame toScreen:(NSScreen *)screen { (void)screen; return frame; }
 @end
 
 @interface BBActionButton : NSButton @end
@@ -35,6 +38,7 @@
 @property(nonatomic, strong) BBThemePalette *palette;
 @property(nonatomic, assign) BOOL overThumbnail;
 @property(nonatomic, assign) BOOL enabled;
+- (void)setHoveredState:(BOOL)hovered;
 @end
 
 @implementation BBCloseButton {
@@ -109,8 +113,15 @@
     [self updateAppearance];
 }
 
-- (void)mouseEntered:(NSEvent *)event { (void)event; _hovered = YES; [self updateAppearance]; }
-- (void)mouseExited:(NSEvent *)event { (void)event; _hovered = NO; _pressed = NO; [self updateAppearance]; }
+- (void)setHoveredState:(BOOL)hovered {
+    if (_hovered == hovered) return;
+    _hovered = hovered;
+    if (!hovered) _pressed = NO;
+    [self updateAppearance];
+}
+
+- (void)mouseEntered:(NSEvent *)event { (void)event; [self setHoveredState:YES]; }
+- (void)mouseExited:(NSEvent *)event { (void)event; [self setHoveredState:NO]; }
 
 - (void)mouseDown:(NSEvent *)event {
     (void)event;
@@ -145,6 +156,7 @@
 @property(nonatomic, assign) SEL clickAction;
 @property(nonatomic, weak) BBCloseButton *closeButton;
 @property(nonatomic, weak) NSView *hoverFadeOutView;
+- (void)setHoveredState:(BOOL)hovered animated:(BOOL)animated;
 @end
 
 @implementation BBInteractiveRow {
@@ -200,10 +212,24 @@
     if (_activeStyle) {
         self.layer.borderWidth = 1.0;
         self.layer.borderColor = p.activeCardBorder.CGColor;
+    } else if (_hovered || _pressed) {
+        self.layer.borderWidth = 1.0;
+        self.layer.borderColor = (p.cardHoverBorder ?: p.cardBorder).CGColor;
     } else {
         self.layer.borderWidth = 0.75;
         self.layer.borderColor = p.cardBorder.CGColor;
     }
+}
+
+- (void)setHoveredState:(BOOL)hovered animated:(BOOL)animated {
+    if (_hovered == hovered) return;
+    _hovered = hovered;
+    if (!hovered) {
+        _pressed = NO;
+        if (_closeButton) [_closeButton setHoveredState:NO];
+    }
+    [self updateAppearance];
+    [self updateHoverControlsAnimated:animated];
 }
 
 - (void)updateHoverControlsAnimated:(BOOL)animated {
@@ -235,17 +261,12 @@
 
 - (void)mouseEntered:(NSEvent *)event {
     (void)event;
-    _hovered = YES;
-    [self updateAppearance];
-    [self updateHoverControlsAnimated:YES];
+    [self setHoveredState:YES animated:YES];
 }
 
 - (void)mouseExited:(NSEvent *)event {
     (void)event;
-    _hovered = NO;
-    _pressed = NO;
-    [self updateAppearance];
-    [self updateHoverControlsAnimated:YES];
+    [self setHoveredState:NO animated:YES];
 }
 
 - (void)mouseDown:(NSEvent *)event {
@@ -269,18 +290,6 @@
 }
 
 @end
-
-static NSImage *roundedMaskImage(CGFloat radius) {
-    CGFloat side = radius * 2.0 + 4.0;
-    NSImage *img = [NSImage imageWithSize:NSMakeSize(side, side) flipped:NO drawingHandler:^BOOL(NSRect rect) {
-        [NSColor.blackColor setFill];
-        [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius] fill];
-        return YES;
-    }];
-    img.capInsets = NSEdgeInsetsMake(radius, radius, radius, radius);
-    img.resizingMode = NSImageResizingModeStretch;
-    return img;
-}
 
 static void stylePillButton(NSButton *btn, NSString *title, NSColor *bgColor, NSColor *textColor) {
     NSMutableParagraphStyle *para = [NSMutableParagraphStyle new];
@@ -326,7 +335,7 @@ static NSString * const kBarBarGitHubURL = @"https://github.com/vince2wen/BarBar
     BBPanel *_panel;
     NSStatusItem *_status;
     NSMenu *_statusMenu;
-    NSVisualEffectView *_body;
+    BBNotchRevealView *_drawer;
     NSView *_tintView;
     NSScrollView *_scroll;
     FlippedRows *_rows;
@@ -370,7 +379,6 @@ static NSString * const kBarBarGitHubURL = @"https://github.com/vince2wen/BarBar
     BOOL _inModal;
     NSUInteger _generation;
     NSUInteger _prefetchGen;
-    NSUInteger _animGeneration;
     NSRect _targetFrame;
 }
 
@@ -398,33 +406,32 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
                                 NSWindowCollectionBehaviorIgnoresCycle;
     _panel.opaque = NO;
     _panel.backgroundColor = NSColor.clearColor;
-    _panel.hasShadow = YES;
+    _panel.hasShadow = NO;
     _panel.animationBehavior = NSWindowAnimationBehaviorNone;
 
-    _body = [NSVisualEffectView new];
-    _body.material = NSVisualEffectMaterialPopover;
-    _body.state = NSVisualEffectStateActive;
-    _body.maskImage = roundedMaskImage(16.0);
-    _body.wantsLayer = YES;
-    _body.layer.cornerRadius = 16.0;
-    _body.layer.masksToBounds = YES;
-    _body.layer.borderWidth = 1.0;
-    _panel.contentView = _body;
+    _drawer = [[BBNotchRevealView alloc] initWithFrame:_panel.contentView.bounds];
+    _drawer.shadowPadding = 32.0;
+    _panel.contentView = _drawer;
 
-    _tintView = [[NSView alloc] initWithFrame:_body.bounds];
+    _tintView = [[NSView alloc] initWithFrame:_drawer.surface.bounds];
     _tintView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     _tintView.wantsLayer = YES;
-    [_body addSubview:_tintView];
+    NSView *lowestSurfaceSub = _drawer.surface.subviews.firstObject;
+    if (lowestSurfaceSub) {
+        [_drawer.surface addSubview:_tintView positioned:NSWindowBelow relativeTo:lowestSurfaceSub];
+    } else {
+        [_drawer.surface addSubview:_tintView];
+    }
 
     BBThemePalette *initPalette = [BBSettingsStore.sharedStore resolvedPalette];
 
     _heading = makeLabel(@"BarBar", 14, NSFontWeightSemibold, initPalette.headingText);
-    [_body addSubview:_heading];
+    [_drawer.content addSubview:_heading];
 
     _modeSwitchWrap = [[NSView alloc] initWithFrame:NSZeroRect];
     _modeSwitchWrap.wantsLayer = YES;
     _modeSwitchWrap.layer.cornerRadius = 7;
-    [_body addSubview:_modeSwitchWrap];
+    [_drawer.content addSubview:_modeSwitchWrap];
 
     _listModeBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
     _listModeBtn.bordered = NO;
@@ -449,7 +456,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     stylePillButton(_manageBtn, @"管理 App", initPalette.pillBackground, initPalette.pillText);
     _manageBtn.target = self;
     _manageBtn.action = @selector(toggleManageMode:);
-    [_body addSubview:_manageBtn];
+    [_drawer.content addSubview:_manageBtn];
 
     // Screen Recording inline banner (shown in Grid mode when permission not yet granted)
     _scBanner = [[NSView alloc] initWithFrame:NSZeroRect];
@@ -468,16 +475,16 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _scBannerBtn.target = self;
     _scBannerBtn.action = @selector(openScreenRecordingGuide:);
     [_scBanner addSubview:_scBannerBtn];
-    [_body addSubview:_scBanner];
+    [_drawer.content addSubview:_scBanner];
 
     _empty = [NSTextField wrappingLabelWithString:BBStr(@"正在读取窗口…", @"Loading windows…")];
     _empty.font = [NSFont systemFontOfSize:12];
     _empty.textColor = initPalette.secondaryText;
-    [_body addSubview:_empty];
+    [_drawer.content addSubview:_empty];
 
     _toast = makeLabel(@"", 11.5, NSFontWeightMedium, initPalette.toastText);
     _toast.hidden = YES;
-    [_body addSubview:_toast];
+    [_drawer.content addSubview:_toast];
 
     _permissionBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
     _permissionBtn.bordered = NO;
@@ -486,7 +493,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     stylePillButton(_permissionBtn, BBStr(@"打开权限引导（支持拖入设置）…", @"Open Permission Guide…"), initPalette.doneButtonBackground, initPalette.doneButtonText);
     _permissionBtn.target = self;
     _permissionBtn.action = @selector(openAccessibilityGuide:);
-    [_body addSubview:_permissionBtn];
+    [_drawer.content addSubview:_permissionBtn];
 
     _starBar = [[NSView alloc] initWithFrame:NSZeroRect];
     _starBar.wantsLayer = YES;
@@ -510,7 +517,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _starDismissBtn.target = self;
     _starDismissBtn.action = @selector(dismissGitHubStarPrompt:);
     [_starBar addSubview:_starDismissBtn];
-    [_body addSubview:_starBar];
+    [_drawer.content addSubview:_starBar];
 
     [self applyPanelTheme:initPalette];
 
@@ -520,7 +527,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _scroll.autohidesScrollers = YES;
     _rows = [FlippedRows new];
     _scroll.documentView = _rows;
-    [_body addSubview:_scroll];
+    [_drawer.content addSubview:_scroll];
 
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
                                                        selector:@selector(workspaceAppActivated:)
@@ -581,9 +588,10 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 }
 
 - (void)applyPanelTheme:(BBThemePalette *)palette {
-    _body.material = palette.material;
-    _body.appearance = [NSAppearance appearanceNamed:(palette.isDark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)];
-    _body.layer.borderColor = palette.panelBorder.CGColor;
+    _drawer.surface.material = palette.material;
+    _drawer.surface.appearance = [NSAppearance appearanceNamed:(palette.isDark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)];
+    _drawer.surface.layer.borderColor = palette.panelBorder.CGColor;
+    _drawer.darkShadow = palette.isDark;
     _tintView.layer.backgroundColor = palette.panelTint.CGColor;
     _heading.textColor = palette.headingText;
     _empty.textColor = palette.secondaryText;
@@ -665,19 +673,13 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
 - (void)rebuildHotZones {
     BBSettingsStore *settings = BBSettingsStore.sharedStore;
-    CGFloat barThickness = NSStatusBar.systemStatusBar.thickness;
     NSMutableArray<BBHotZone *> *zones = [NSMutableArray array];
     for (NSScreen *s in NSScreen.screens) {
         if (![settings isScreenEnabled:s]) continue;
-        NSRect f = s.frame;
-        CGFloat band = MAX(18, MAX(s.safeAreaInsets.top, barThickness));
-        CGFloat w = 220;
-        if (s.safeAreaInsets.top > 0) {
-            w = MAX(w, NSMinX(s.auxiliaryTopRightArea) - NSMaxX(s.auxiliaryTopLeftArea) + 32);
-        }
+        NSSize trig = [settings resolvedTriggerSizeForScreen:s];
         BBHotZone *z = [BBHotZone new];
         z.screen = s;
-        z.rect = NSMakeRect(NSMidX(f) - w / 2, NSMaxY(f) - band, w, band + 1);
+        z.rect = BBHoverTriggerRect(s.frame, trig.width, trig.height);
         [zones addObject:z];
     }
     _hotZones = zones;
@@ -776,7 +778,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     styleHdr.enabled = NO;
     NSArray<NSString *> *styleTitles = @[
         BBStr(@"方案 A · 原生液态玻璃（默认）", @"Native Glass (Default)"),
-        BBStr(@"方案 B · 刘海一体极简", @"Notch Ink"),
+        BBStr(@"方案 B · 刘海一体极简（纯黑）", @"Notch Ink (Pure Black)"),
         BBStr(@"方案 C · 暖纸 & 炭黑", @"Warm Paper & Zinc")
     ];
     for (NSInteger st = BBThemeStyleNativeGlass; st <= BBThemeStyleWarmPaper; st++) {
@@ -810,24 +812,79 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     [self appendSizeSectionToMenu:sizeSub title:BBStr(@"横向卡片模式", @"Horizontal Cards") mode:BBDisplayModeGrid store:s];
     sizeMenuItem.submenu = sizeSub;
 
-    // 4. 悬停与动画时间
+    // 4. 悬停与动画速度
     NSMenuItem *timingMenuItem = [menu addItemWithTitle:BBStr(@"悬停与动画速度", @"Hover & Animation") action:nil keyEquivalent:@""];
     NSMenu *timingSub = [[NSMenu alloc] initWithTitle:timingMenuItem.title];
+    NSMenuItem *animToggle = [timingSub addItemWithTitle:BBStr(@"开启展开与收起动画", @"Enable Expand & Collapse Animation")
+                                                  action:@selector(toggleAnimationEnabledAction:)
+                                           keyEquivalent:@""];
+    animToggle.target = self;
+    animToggle.state = s.animationEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    [timingSub addItem:NSMenuItem.separatorItem];
     BBTimingPreset tp = [s currentTimingPreset];
-    NSMenuItem *tFast = [timingSub addItemWithTitle:BBStr(@"极速（触发 0ms · 展开 80ms · 收起 80ms）", @"Fast (0ms delay · 80ms in · 80ms out)") action:@selector(selectTimingPreset:) keyEquivalent:@""];
+    NSMenuItem *tFast = [timingSub addItemWithTitle:BBStr(@"极速（触发 0ms · 展开 180ms · 收起 130ms）", @"Fast (0ms delay · 180ms in · 130ms out)") action:@selector(selectTimingPreset:) keyEquivalent:@""];
     tFast.target = self; tFast.tag = BBTimingPresetFast; tFast.state = (tp == BBTimingPresetFast) ? NSControlStateValueOn : NSControlStateValueOff;
-    NSMenuItem *tStd = [timingSub addItemWithTitle:BBStr(@"标准（触发 60ms · 展开 140ms · 收起 140ms）", @"Standard (60ms delay · 140ms in · 140ms out)") action:@selector(selectTimingPreset:) keyEquivalent:@""];
+    NSMenuItem *tStd = [timingSub addItemWithTitle:BBStr(@"标准（触发 60ms · 展开 280ms · 收起 200ms）", @"Standard (60ms delay · 280ms in · 200ms out)") action:@selector(selectTimingPreset:) keyEquivalent:@""];
     tStd.target = self; tStd.tag = BBTimingPresetStandard; tStd.state = (tp == BBTimingPresetStandard) ? NSControlStateValueOn : NSControlStateValueOff;
-    NSMenuItem *tSmooth = [timingSub addItemWithTitle:BBStr(@"柔和（触发 160ms · 展开 240ms · 收起 220ms）", @"Smooth (160ms delay · 240ms in · 220ms out)") action:@selector(selectTimingPreset:) keyEquivalent:@""];
+    NSMenuItem *tSmooth = [timingSub addItemWithTitle:BBStr(@"柔和（触发 140ms · 展开 380ms · 收起 280ms）", @"Smooth (140ms delay · 380ms in · 280ms out)") action:@selector(selectTimingPreset:) keyEquivalent:@""];
     tSmooth.target = self; tSmooth.tag = BBTimingPresetSmooth; tSmooth.state = (tp == BBTimingPresetSmooth) ? NSControlStateValueOn : NSControlStateValueOff;
     [timingSub addItem:NSMenuItem.separatorItem];
-    NSString *customTimingTitle = [NSString stringWithFormat:BBStr(@"自定义时间…（%ld / %ld / %ld / %ld ms）", @"Custom Timings… (%ld / %ld / %ld / %ld ms)"),
-                                   (long)s.hoverOpenDelayMs, (long)s.expandDurationMs,
-                                   (long)s.hoverCloseDelayMs, (long)s.collapseDurationMs];
-    NSMenuItem *tCustom = [timingSub addItemWithTitle:customTimingTitle action:@selector(promptCustomTimingsAction:) keyEquivalent:@""];
-    tCustom.target = self;
-    tCustom.state = (tp == BBTimingPresetCustom) ? NSControlStateValueOn : NSControlStateValueOff;
+    if (s.hasCustomTimings) {
+        NSString *savedTitle = [NSString stringWithFormat:BBStr(@"自定义（%ld / %ld / %ld / %ld ms）", @"Custom (%ld / %ld / %ld / %ld ms)"),
+                                (long)s.customHoverOpenDelayMs, (long)s.customExpandDurationMs,
+                                (long)s.customHoverCloseDelayMs, (long)s.customCollapseDurationMs];
+        NSMenuItem *tSaved = [timingSub addItemWithTitle:savedTitle action:@selector(selectTimingPreset:) keyEquivalent:@""];
+        tSaved.target = self;
+        tSaved.tag = BBTimingPresetCustom;
+        tSaved.state = (tp == BBTimingPresetCustom) ? NSControlStateValueOn : NSControlStateValueOff;
+
+        NSMenuItem *tEdit = [timingSub addItemWithTitle:BBStr(@"修改自定义时间…", @"Edit Custom Timings…") action:@selector(promptCustomTimingsAction:) keyEquivalent:@""];
+        tEdit.target = self;
+    } else {
+        NSMenuItem *tCustom = [timingSub addItemWithTitle:BBStr(@"自定义时间…", @"Custom Timings…") action:@selector(promptCustomTimingsAction:) keyEquivalent:@""];
+        tCustom.target = self;
+        tCustom.state = (tp == BBTimingPresetCustom) ? NSControlStateValueOn : NSControlStateValueOff;
+    }
     timingMenuItem.submenu = timingSub;
+
+    // 4b. 顶部触发区域
+    NSMenuItem *triggerMenuItem = [menu addItemWithTitle:BBStr(@"顶部触发区域", @"Top Trigger Area") action:nil keyEquivalent:@""];
+    NSMenu *triggerSub = [[NSMenu alloc] initWithTitle:triggerMenuItem.title];
+    NSArray<NSString *> *trigTitles = @[
+        BBStr(@"仅顶边（极防误触）", @"Top Edge Only (Minimal)"),
+        BBStr(@"菜单栏上半区", @"Upper Half of Menu Bar"),
+        BBStr(@"整个菜单栏（默认）", @"Full Menu Bar (Default)"),
+        BBStr(@"宽松区域（更易触发）", @"Generous Area (Easier)")
+    ];
+    for (NSInteger tr = BBTriggerZonePresetShallow; tr <= BBTriggerZonePresetDeep; tr++) {
+        NSMenuItem *ti = [triggerSub addItemWithTitle:trigTitles[(NSUInteger)tr]
+                                               action:@selector(selectTriggerZonePreset:)
+                                        keyEquivalent:@""];
+        ti.target = self;
+        ti.tag = tr;
+        ti.state = (s.triggerZonePreset == tr) ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    [triggerSub addItem:NSMenuItem.separatorItem];
+    if (s.hasCustomTriggerZone) {
+        NSString *savedTrig = [NSString stringWithFormat:BBStr(@"自定义（%.0f × %.0f pt）", @"Custom (%.0f × %.0f pt)"),
+                               s.customTriggerWidth, s.customTriggerHeight];
+        NSMenuItem *trSaved = [triggerSub addItemWithTitle:savedTrig action:@selector(selectTriggerZonePreset:) keyEquivalent:@""];
+        trSaved.target = self;
+        trSaved.tag = BBTriggerZonePresetCustom;
+        trSaved.state = (s.triggerZonePreset == BBTriggerZonePresetCustom) ? NSControlStateValueOn : NSControlStateValueOff;
+
+        NSMenuItem *trEdit = [triggerSub addItemWithTitle:BBStr(@"修改自定义触发区域…", @"Edit Custom Trigger Area…")
+                                                   action:@selector(promptCustomTriggerZoneAction:)
+                                            keyEquivalent:@""];
+        trEdit.target = self;
+    } else {
+        NSMenuItem *trCustom = [triggerSub addItemWithTitle:BBStr(@"自定义触发区域…", @"Custom Trigger Area…")
+                                                     action:@selector(promptCustomTriggerZoneAction:)
+                                              keyEquivalent:@""];
+        trCustom.target = self;
+        trCustom.state = (s.triggerZonePreset == BBTriggerZonePresetCustom) ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    triggerMenuItem.submenu = triggerSub;
 
     // 5. 文字大小
     NSMenuItem *fontMenuItem = [menu addItemWithTitle:BBStr(@"文字大小", @"Font Size") action:nil keyEquivalent:@""];
@@ -850,12 +907,19 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         fi.state = on ? NSControlStateValueOn : NSControlStateValueOff;
     }
     [fontSub addItem:NSMenuItem.separatorItem];
-    NSString *customFontTitle = matchedPreset
-        ? BBStr(@"自定义字号…", @"Custom Font Size…")
-        : [NSString stringWithFormat:BBStr(@"自定义字号…（%.1f pt）", @"Custom Font Size… (%.1f pt)"), s.fontSize];
-    NSMenuItem *fCustom = [fontSub addItemWithTitle:customFontTitle action:@selector(promptCustomFontSizeAction:) keyEquivalent:@""];
-    fCustom.target = self;
-    fCustom.state = !matchedPreset ? NSControlStateValueOn : NSControlStateValueOff;
+    if (s.hasCustomFontSize) {
+        NSString *savedFont = [NSString stringWithFormat:BBStr(@"自定义（%.1f pt）", @"Custom (%.1f pt)"), s.customFontSize];
+        NSMenuItem *fSaved = [fontSub addItemWithTitle:savedFont action:@selector(selectSavedCustomFontSizeAction:) keyEquivalent:@""];
+        fSaved.target = self;
+        fSaved.state = (!matchedPreset && fabs(s.fontSize - s.customFontSize) < 0.01) ? NSControlStateValueOn : NSControlStateValueOff;
+
+        NSMenuItem *fEdit = [fontSub addItemWithTitle:BBStr(@"修改自定义字号…", @"Edit Custom Font Size…") action:@selector(promptCustomFontSizeAction:) keyEquivalent:@""];
+        fEdit.target = self;
+    } else {
+        NSMenuItem *fCustom = [fontSub addItemWithTitle:BBStr(@"自定义字号…", @"Custom Font Size…") action:@selector(promptCustomFontSizeAction:) keyEquivalent:@""];
+        fCustom.target = self;
+        fCustom.state = !matchedPreset ? NSControlStateValueOn : NSControlStateValueOff;
+    }
     fontMenuItem.submenu = fontSub;
 
     // 6. 语言 / Language
@@ -895,14 +959,23 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         item.tag = (mode * 10) + p;
         item.state = (current == p) ? NSControlStateValueOn : NSControlStateValueOff;
     }
-    NSSize cust = [s customSizeForMode:mode];
-    NSString *custTitle = (current == BBWindowSizePresetCustom)
-        ? [NSString stringWithFormat:BBStr(@"自定义大小…（%.0f × %.0f）", @"Custom Size… (%.0f × %.0f)"), cust.width, cust.height]
-        : BBStr(@"自定义大小…", @"Custom Size…");
-    NSMenuItem *custItem = [menu addItemWithTitle:custTitle action:@selector(promptCustomSizeAction:) keyEquivalent:@""];
-    custItem.target = self;
-    custItem.tag = mode;
-    custItem.state = (current == BBWindowSizePresetCustom) ? NSControlStateValueOn : NSControlStateValueOff;
+    if ([s hasCustomSizeForMode:mode]) {
+        NSSize cust = [s customSizeForMode:mode];
+        NSString *savedTitle = [NSString stringWithFormat:BBStr(@"自定义（%.0f × %.0f）", @"Custom (%.0f × %.0f)"), cust.width, cust.height];
+        NSMenuItem *savedItem = [menu addItemWithTitle:savedTitle action:@selector(selectWindowSizePreset:) keyEquivalent:@""];
+        savedItem.target = self;
+        savedItem.tag = (mode * 10) + BBWindowSizePresetCustom;
+        savedItem.state = (current == BBWindowSizePresetCustom) ? NSControlStateValueOn : NSControlStateValueOff;
+
+        NSMenuItem *editItem = [menu addItemWithTitle:BBStr(@"修改自定义大小…", @"Edit Custom Size…") action:@selector(promptCustomSizeAction:) keyEquivalent:@""];
+        editItem.target = self;
+        editItem.tag = mode;
+    } else {
+        NSMenuItem *custItem = [menu addItemWithTitle:BBStr(@"自定义大小…", @"Custom Size…") action:@selector(promptCustomSizeAction:) keyEquivalent:@""];
+        custItem.target = self;
+        custItem.tag = mode;
+        custItem.state = (current == BBWindowSizePresetCustom) ? NSControlStateValueOn : NSControlStateValueOff;
+    }
 }
 
 #pragma mark - Menu Actions
@@ -949,7 +1022,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 - (void)toggleDisplayAction:(NSMenuItem *)sender {
     NSNumber *num = sender.representedObject;
     if (!num) return;
-    [BBSettingsStore.sharedStore toggleDisplayID:(CGDirectDisplayID)num.unsignedIntValue];
+    [BBSettingsStore.sharedStore selectSingleDisplayID:(CGDirectDisplayID)num.unsignedIntValue];
 }
 
 - (void)selectWindowSizePreset:(NSMenuItem *)sender {
@@ -961,6 +1034,23 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 - (void)promptCustomSizeAction:(NSMenuItem *)sender {
     _inModal = YES;
     [BBSettingsDialogs promptCustomSizeForMode:(BBDisplayMode)sender.tag store:BBSettingsStore.sharedStore];
+    _inModal = NO;
+}
+
+- (void)toggleAnimationEnabledAction:(id)sender {
+    (void)sender;
+    BBSettingsStore *s = BBSettingsStore.sharedStore;
+    s.animationEnabled = !s.animationEnabled;
+}
+
+- (void)selectTriggerZonePreset:(NSMenuItem *)sender {
+    BBSettingsStore.sharedStore.triggerZonePreset = (BBTriggerZonePreset)sender.tag;
+}
+
+- (void)promptCustomTriggerZoneAction:(id)sender {
+    (void)sender;
+    _inModal = YES;
+    [BBSettingsDialogs promptCustomTriggerZoneWithStore:BBSettingsStore.sharedStore];
     _inModal = NO;
 }
 
@@ -978,6 +1068,11 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 - (void)selectFontSizeAction:(NSMenuItem *)sender {
     NSNumber *num = sender.representedObject;
     if (num) BBSettingsStore.sharedStore.fontSize = num.doubleValue;
+}
+
+- (void)selectSavedCustomFontSizeAction:(id)sender {
+    (void)sender;
+    [BBSettingsStore.sharedStore applySavedCustomFontSize];
 }
 
 - (void)promptCustomFontSizeAction:(id)sender {
@@ -1094,9 +1189,9 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     if (!screen) return;
     [_idleCleanupTimer invalidate];
     _idleCleanupTimer = nil;
+    if (!_panel.visible || screen != _screen) [_drawer setExpanded:NO duration:0 completion:nil];
     _screen = screen;
     _generation++;
-    _animGeneration++;
     _expanding = NO;
     _collapsing = NO;
     _animatingRemoval = NO;
@@ -1127,34 +1222,11 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         }
     }
 
-    NSTimeInterval dur = animated ? (BBSettingsStore.sharedStore.expandDurationMs / 1000.0) : 0;
-    if (dur > 0.005) {
-        _expanding = YES;
-        NSRect finalFrame = _targetFrame;
-        NSRect startFrame = NSOffsetRect(finalFrame, 0, 10);
-        [_panel setFrame:startFrame display:YES];
-        _panel.alphaValue = 0.0;
-        [_panel orderFrontRegardless];
-        [_panel invalidateShadow];
-
-        NSUInteger animGen = _animGeneration;
-        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-            ctx.duration = dur;
-            ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-            [self->_panel.animator setFrame:finalFrame display:YES];
-            self->_panel.animator.alphaValue = 1.0;
-        } completionHandler:^{
-            if (animGen == self->_animGeneration) {
-                self->_expanding = NO;
-                [self->_panel invalidateShadow];
-            }
-        }];
-    } else {
-        _panel.alphaValue = 1.0;
-        [_panel setFrame:_targetFrame display:YES];
-        [_panel orderFrontRegardless];
-        [_panel invalidateShadow];
-    }
+    BOOL animOn = animated && BBSettingsStore.sharedStore.animationEnabled;
+    NSTimeInterval dur = animOn ? (BBSettingsStore.sharedStore.expandDurationMs / 1000.0) : 0;
+    [_drawer layoutSubtreeIfNeeded];
+    [_panel orderFrontRegardless];
+    [self expandDrawerOver:dur];
 
     if (!managing) {
         if (usedFreshPrefetch) {
@@ -1167,31 +1239,58 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     }
 }
 
-- (void)cancelCollapseAndRestore {
-    if (!_collapsing) return;
-    _collapsing = NO;
-    _animGeneration++;
-    _outside = 0;
-    NSRect finalFrame = _targetFrame;
-    NSTimeInterval dur = MIN(0.12, BBSettingsStore.sharedStore.expandDurationMs / 1000.0);
-    if (dur > 0.005) {
-        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-            ctx.duration = dur;
-            ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-            [self->_panel.animator setFrame:finalFrame display:YES];
-            self->_panel.animator.alphaValue = 1.0;
-        } completionHandler:^{
-            [self->_panel invalidateShadow];
-        }];
-    } else {
-        [_panel setFrame:finalFrame display:YES];
-        _panel.alphaValue = 1.0;
-        [_panel invalidateShadow];
+- (void)syncHoveredRowForScreenPoint:(NSPoint)screenPoint animated:(BOOL)animated {
+    if (!_panel.visible || _expanding || _collapsing || _animatingRemoval) return;
+    NSPoint winPt = [_panel convertPointFromScreen:screenPoint];
+    NSPoint clipPt = [_scroll.contentView convertPoint:winPt fromView:nil];
+    BOOL inViewport = !_scroll.hidden && NSPointInRect(clipPt, _scroll.contentView.bounds);
+    NSPoint rowsPt = [_rows convertPoint:winPt fromView:nil];
+    for (NSView *v in _rows.subviews) {
+        if (![v isKindOfClass:[BBInteractiveRow class]]) continue;
+        BBInteractiveRow *row = (BBInteractiveRow *)v;
+        BOOL hitRow = inViewport && NSPointInRect(rowsPt, row.frame);
+        [row setHoveredState:hitRow animated:animated];
+        if (row.closeButton) {
+            BOOL hitClose = NO;
+            if (hitRow && row.closeButton.alphaValue > 0.05) {
+                NSPoint closePt = [row.closeButton convertPoint:winPt fromView:nil];
+                hitClose = NSPointInRect(closePt, row.closeButton.bounds);
+            }
+            [row.closeButton setHoveredState:hitClose];
+        }
     }
 }
 
+- (void)expandDrawerOver:(NSTimeInterval)duration {
+    _expanding = (duration >= 0.005);
+    _collapsing = NO;
+    __weak App *weakSelf = self;
+    [_drawer setExpanded:YES duration:duration completion:^{
+        App *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_expanding = NO;
+        // Refresh tracking areas after the animated clip finishes so AppKit delivers instant mouseEntered/Exited events.
+        for (NSView *v in strongSelf->_rows.subviews) {
+            if ([v isKindOfClass:[BBInteractiveRow class]]) {
+                [v updateTrackingAreas];
+                BBCloseButton *cb = ((BBInteractiveRow *)v).closeButton;
+                if (cb) [cb updateTrackingAreas];
+            }
+        }
+        [strongSelf syncHoveredRowForScreenPoint:NSEvent.mouseLocation animated:NO];
+    }];
+}
+
+- (void)cancelCollapseAndRestore {
+    if (!_collapsing) return;
+    _outside = 0;
+    NSTimeInterval dur = BBSettingsStore.sharedStore.animationEnabled
+        ? (BBSettingsStore.sharedStore.expandDurationMs / 1000.0)
+        : 0;
+    [self expandDrawerOver:dur];
+}
+
 - (void)hideImmediate {
-    _animGeneration++;
     _generation++;
     _expanding = NO;
     _collapsing = NO;
@@ -1204,7 +1303,9 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _prefetchedMessage = nil;
     _toastUntil = 0;
     _toast.hidden = YES;
+    [_drawer cancelAnimation];
     [_panel orderOut:nil];
+    [_drawer setExpanded:NO duration:0 completion:nil];
     // Release mounted row views & preview textures immediately while hidden.
     for (NSView *v in _rows.subviews.copy) [v removeFromSuperview];
     [self scheduleIdleCleanup];
@@ -1230,26 +1331,17 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
 - (void)hideAnimated {
     if (_collapsing || !_panel.visible) return;
-    NSTimeInterval dur = BBSettingsStore.sharedStore.collapseDurationMs / 1000.0;
-    if (dur <= 0.005) {
+    NSTimeInterval dur = BBSettingsStore.sharedStore.animationEnabled
+        ? (BBSettingsStore.sharedStore.collapseDurationMs / 1000.0)
+        : 0;
+    if (dur < 0.005) {
         [self hideImmediate];
         return;
     }
-
+    _expanding = NO;
     _collapsing = YES;
-    _animGeneration++;
-    NSUInteger animGen = _animGeneration;
-    NSRect endFrame = NSOffsetRect(_targetFrame, 0, 8);
-
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-        ctx.duration = dur;
-        ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
-        [self->_panel.animator setFrame:endFrame display:YES];
-        self->_panel.animator.alphaValue = 0.0;
-    } completionHandler:^{
-        if (animGen != self->_animGeneration || !self->_collapsing) return;
-        [self hideImmediate];
-    }];
+    __weak App *weakSelf = self;
+    [_drawer setExpanded:NO duration:dur completion:^{ [weakSelf hideImmediate]; }];
 }
 
 - (void)toggleManageMode:(id)sender {
@@ -1281,7 +1373,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         NSScreen *hot = nil;
         for (BBHotZone *z in _hotZones) {
             NSScreen *s = z.screen;
-            if (s && NSPointInRect(p, z.rect)) {
+            if (s && NSMouseInRect(p, z.rect, NO)) {
                 hot = s;
                 break;
             }
@@ -1327,11 +1419,11 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
             if (!_managing) [self renderCards:_cards ?: @[] message:_empty.stringValue];
         }
 
-        CGFloat topBand = MAX(18.0, MAX(_screen.safeAreaInsets.top, NSStatusBar.systemStatusBar.thickness));
+        CGFloat bridgeTop = NSMaxY(_screen.frame);
         NSRect panelKeepZone = NSMakeRect(NSMinX(_targetFrame) - 6.0,
                                           NSMinY(_targetFrame) - 6.0,
                                           NSWidth(_targetFrame) + 12.0,
-                                          NSHeight(_targetFrame) + topBand + 12.0);
+                                          MAX(NSHeight(_targetFrame) + 12.0, bridgeTop - NSMinY(_targetFrame) + 6.0));
         BOOL inside = (hot == _screen) || NSPointInRect(p, panelKeepZone);
         if (inside) {
             if (_collapsing) [self cancelCollapseAndRestore];
@@ -1346,6 +1438,8 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
                 return;
             }
         }
+
+        [self syncHoveredRowForScreenPoint:p animated:YES];
 
         if (!_managing && !_collapsing && now() - _refresh > 1.0 && !NSEvent.pressedMouseButtons) {
             [self refresh];
@@ -1488,14 +1582,30 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
 - (void)layoutPanelWithWidth:(CGFloat)w height:(CGFloat)h {
     NSRect f = _screen.frame;
-    CGFloat top = NSMaxY(f) - MAX(NSStatusBar.systemStatusBar.thickness, _screen.safeAreaInsets.top);
-    NSRect nextFrame = NSMakeRect(round(NSMidX(f) - w / 2), round(top - h), w, h);
-    BOOL sameTarget = NSEqualRects(_targetFrame, nextFrame);
-    _targetFrame = nextFrame;
-    if (!_collapsing && !(_expanding && sameTarget)) {
-        [_panel setFrame:_targetFrame display:YES];
-        [_panel invalidateShadow];
-    }
+    CGFloat band = MAX(18.0, MAX(NSStatusBar.systemStatusBar.thickness, _screen.safeAreaInsets.top));
+    CGFloat notch = NSMinX(_screen.auxiliaryTopRightArea) - NSMaxX(_screen.auxiliaryTopLeftArea);
+    BOOL hasHardwareNotch = (_screen.safeAreaInsets.top > 0 && notch > 0);
+    BBSettingsStore *settings = BBSettingsStore.sharedStore;
+    BBThemePalette *palette = [settings resolvedPalette];
+
+    CGFloat compactW = hasHardwareNotch ? MIN(210.0, MAX(146.0, notch - 10.0)) : 120.0;
+    CGFloat pad = _drawer.shadowPadding;
+
+    // Always anchor flush to the physical top edge on both built-in and external displays.
+    _drawer.allCornersRounded = NO;
+    // NotchInk is solid #000000 throughout; other dark themes get a smooth #000000 gradient cap over the hardware notch.
+    _drawer.notchBlendHeight = (hasHardwareNotch && palette.isDark && settings.themeStyle != BBThemeStyleNotchInk)
+        ? _screen.safeAreaInsets.top
+        : 0.0;
+    _drawer.topInset = band;
+    _drawer.compactSize = NSMakeSize(compactW, hasHardwareNotch ? _screen.safeAreaInsets.top : 0.0);
+    _targetFrame = NSMakeRect(round(NSMidX(f) - w / 2.0), NSMaxY(f) - band - h, w, band + h);
+    NSRect winFrame = NSMakeRect(NSMinX(_targetFrame) - pad,
+                                 NSMinY(_targetFrame) - pad,
+                                 NSWidth(_targetFrame) + pad * 2.0,
+                                 NSHeight(_targetFrame) + pad);
+    if (!NSEqualRects(_panel.frame, winFrame)) [_panel setFrame:winFrame display:YES];
+
     CGFloat switchW = 64.0;
     CGFloat switchX = round((w - switchW) / 2.0);
     _modeSwitchWrap.frame = NSMakeRect(switchX, h - 34, switchW, 24);
@@ -1796,19 +1906,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     [_scroll.contentView scrollToPoint:NSMakePoint(0, MAX(0, MIN(scrollY, MAX(0, _rows.frame.size.height - visibleListH))))];
     [_scroll reflectScrolledClipView:_scroll.contentView];
 
-    if (_panel.visible && !_expanding && !_collapsing) {
-        NSPoint winPt = [_panel convertPointFromScreen:NSEvent.mouseLocation];
-        NSPoint rowsPt = [_rows convertPoint:winPt fromView:nil];
-        for (NSView *v in _rows.subviews) {
-            if ([v isKindOfClass:[BBInteractiveRow class]] && NSPointInRect(rowsPt, v.frame)) {
-                BBInteractiveRow *r = (BBInteractiveRow *)v;
-                r.hovered = YES;
-                [r updateAppearance];
-                [r updateHoverControlsAnimated:NO];
-                break;
-            }
-        }
-    }
+    [self syncHoveredRowForScreenPoint:NSEvent.mouseLocation animated:NO];
 }
 
 - (void)renderManageView {
@@ -1891,6 +1989,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
     [_scroll.contentView scrollToPoint:NSMakePoint(0, MAX(0, MIN(scrollY, MAX(0, _rows.frame.size.height - listH))))];
     [_scroll reflectScrolledClipView:_scroll.contentView];
+    [self syncHoveredRowForScreenPoint:NSEvent.mouseLocation animated:NO];
 }
 
 - (void)toggleManageRow:(BBInteractiveRow *)row {

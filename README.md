@@ -13,7 +13,7 @@ A native, lightweight macOS top-edge window & Chrome multi-profile switcher buil
 When juggling multiple Chrome profiles (Work, Personal, Research) alongside IDEs and daily tools, the macOS Dock hides all Chrome windows behind a single icon.
 
 **BarBar** sits quietly at the top-center of your screen:
-- **Hover top-center** to unfold a non-activating switcher panel without stealing keyboard focus.
+- **Hover top-center** to unfold a non-activating notch switcher without stealing keyboard focus — with customizable trigger depth/width and an optional expand/collapse animation toggle.
 - **Add Chrome once** — every open Chrome window automatically displays its **Profile name** and page title.
 - **Click once** to raise that exact window on its original display (or restore it if minimized).
 - **Dual views**: switch between a compact **List** and **Horizontal Cards** with live `ScreenCaptureKit` window previews.

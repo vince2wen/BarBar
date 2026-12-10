@@ -9,17 +9,33 @@ static NSString * const kKeySelectedDisplays  = @"barbar.settings.selectedDispla
 static NSString * const kKeyListSizePreset    = @"barbar.settings.listSizePreset";
 static NSString * const kKeyListCustomW       = @"barbar.settings.listCustomW";
 static NSString * const kKeyListCustomH       = @"barbar.settings.listCustomH";
+static NSString * const kKeyListHasCustom     = @"barbar.settings.listHasCustomSize";
 
 static NSString * const kKeyGridSizePreset    = @"barbar.settings.gridSizePreset";
 static NSString * const kKeyGridCustomW       = @"barbar.settings.gridCustomW";
 static NSString * const kKeyGridCustomH       = @"barbar.settings.gridCustomH";
+static NSString * const kKeyGridHasCustom     = @"barbar.settings.gridHasCustomSize";
 
+static NSString * const kKeyAnimationEnabled  = @"barbar.settings.animationEnabled";
+static NSString * const kKeyTimingPreset      = @"barbar.settings.timingPreset";
+static NSString * const kKeyHasCustomTimings  = @"barbar.settings.hasCustomTimings";
 static NSString * const kKeyHoverOpenDelay    = @"barbar.settings.hoverOpenDelayMs";
 static NSString * const kKeyExpandDuration    = @"barbar.settings.expandDurationMs";
 static NSString * const kKeyHoverCloseDelay   = @"barbar.settings.hoverCloseDelayMs";
 static NSString * const kKeyCollapseDuration  = @"barbar.settings.collapseDurationMs";
+static NSString * const kKeyCustomOpenDelay   = @"barbar.settings.customHoverOpenDelayMs";
+static NSString * const kKeyCustomExpandDur   = @"barbar.settings.customExpandDurationMs";
+static NSString * const kKeyCustomCloseDelay  = @"barbar.settings.customHoverCloseDelayMs";
+static NSString * const kKeyCustomCollapseDur = @"barbar.settings.customCollapseDurationMs";
+
+static NSString * const kKeyTriggerPreset     = @"barbar.settings.triggerZonePreset";
+static NSString * const kKeyHasCustomTrigger  = @"barbar.settings.hasCustomTriggerZone";
+static NSString * const kKeyTriggerCustomW    = @"barbar.settings.triggerCustomW";
+static NSString * const kKeyTriggerCustomH    = @"barbar.settings.triggerCustomH";
 
 static NSString * const kKeyFontSize          = @"barbar.settings.fontSize";
+static NSString * const kKeyHasCustomFontSize = @"barbar.settings.hasCustomFontSize";
+static NSString * const kKeyCustomFontSize    = @"barbar.settings.customFontSize";
 static NSString * const kKeyAppearanceMode    = @"barbar.settings.appearanceMode";
 static NSString * const kKeyThemeStyle        = @"barbar.settings.themeStyle";
 static NSString * const kKeyLanguage          = @"barbar.settings.language";
@@ -44,59 +60,33 @@ static NSColor *rgbaColor(uint32_t hex, CGFloat alpha) {
     p.material = NSVisualEffectMaterialPopover;
 
     if (style == BBThemeStyleNotchInk) {
-        if (isDark) {
-            // 方案 B · 夜间（刘海一体极简）
-            p.panelTint             = rgbaColor(0x0D0D10, 0.88);
-            p.panelBorder           = rgbaColor(0xFFFFFF, 0.12);
-            p.headingText           = rgbaColor(0xF9FAFB, 1.0);
-            p.primaryText           = rgbaColor(0xF9FAFB, 1.0);
-            p.secondaryText         = rgbaColor(0x9CA3AF, 1.0);
-            p.pillBackground        = rgbaColor(0xFFFFFF, 0.10);
-            p.pillText              = rgbaColor(0xF9FAFB, 1.0);
-            p.doneButtonBackground  = rgbaColor(0x3B82F6, 0.94);
-            p.doneButtonText        = rgbaColor(0xFFFFFF, 1.0);
-            p.cardBackground        = rgbaColor(0x1B1B20, 0.92);
-            p.cardBorder            = rgbaColor(0xFFFFFF, 0.05);
-            p.cardHoverBackground   = rgbaColor(0x26262D, 0.96);
-            p.cardPressedBackground = rgbaColor(0x31313B, 0.98);
-            p.activeCardBackground  = rgbaColor(0x2563EB, 0.22);
-            p.activeCardBorder      = rgbaColor(0x60A5FA, 0.62);
-            p.activeBadgeBackground = rgbaColor(0x3B82F6, 1.0);
-            p.activeBadgeText       = rgbaColor(0xFFFFFF, 1.0);
-            p.previewBackdrop       = rgbaColor(0x070709, 0.82);
-            p.checkSelectedColor    = rgbaColor(0x60A5FA, 1.0);
-            p.checkUnselectedColor  = rgbaColor(0x9CA3AF, 0.72);
-            p.bannerBackground      = rgbaColor(0xF59E0B, 0.15);
-            p.bannerBorder          = rgbaColor(0xF59E0B, 0.38);
-            p.bannerText            = rgbaColor(0xFDE68A, 1.0);
-            p.toastText             = rgbaColor(0xFCD34D, 1.0);
-        } else {
-            // 方案 B · 日间（刘海一体极简）
-            p.panelTint             = rgbaColor(0xF4F4F6, 0.86);
-            p.panelBorder           = rgbaColor(0x111827, 0.10);
-            p.headingText           = rgbaColor(0x111827, 1.0);
-            p.primaryText           = rgbaColor(0x111827, 1.0);
-            p.secondaryText         = rgbaColor(0x6B7280, 1.0);
-            p.pillBackground        = rgbaColor(0x111827, 0.07);
-            p.pillText              = rgbaColor(0x111827, 1.0);
-            p.doneButtonBackground  = rgbaColor(0x2563EB, 0.96);
-            p.doneButtonText        = rgbaColor(0xFFFFFF, 1.0);
-            p.cardBackground        = rgbaColor(0xFFFFFF, 0.94);
-            p.cardBorder            = rgbaColor(0x111827, 0.06);
-            p.cardHoverBackground   = rgbaColor(0xEEF2F9, 0.98);
-            p.cardPressedBackground = rgbaColor(0xE0E8F6, 1.0);
-            p.activeCardBackground  = rgbaColor(0x2563EB, 0.10);
-            p.activeCardBorder      = rgbaColor(0x2563EB, 0.54);
-            p.activeBadgeBackground = rgbaColor(0x2563EB, 1.0);
-            p.activeBadgeText       = rgbaColor(0xFFFFFF, 1.0);
-            p.previewBackdrop       = rgbaColor(0xE5E7EB, 0.75);
-            p.checkSelectedColor    = rgbaColor(0x2563EB, 1.0);
-            p.checkUnselectedColor  = rgbaColor(0x6B7280, 0.65);
-            p.bannerBackground      = rgbaColor(0xD97706, 0.10);
-            p.bannerBorder          = rgbaColor(0xD97706, 0.30);
-            p.bannerText            = rgbaColor(0x92400E, 1.0);
-            p.toastText             = rgbaColor(0xB45309, 1.0);
-        }
+        // 方案 B · 刘海一体极简（始终物理纯黑 #000000，与物理刘海无缝融合）
+        p.isDark                = YES;
+        p.panelTint             = rgbaColor(0x000000, 1.0);
+        p.panelBorder           = rgbaColor(0xFFFFFF, 0.10);
+        p.headingText           = rgbaColor(0xF5F5F7, 1.0);
+        p.primaryText           = rgbaColor(0xF5F5F7, 1.0);
+        p.secondaryText         = rgbaColor(0x8E8E93, 1.0);
+        p.pillBackground        = rgbaColor(0x1C1C1E, 1.0);
+        p.pillText              = rgbaColor(0xF5F5F7, 1.0);
+        p.doneButtonBackground  = rgbaColor(0x0A84FF, 1.0);
+        p.doneButtonText        = rgbaColor(0xFFFFFF, 1.0);
+        p.cardBackground        = rgbaColor(0x141416, 1.0);
+        p.cardBorder            = rgbaColor(0xFFFFFF, 0.06);
+        p.cardHoverBackground   = rgbaColor(0x232328, 1.0);
+        p.cardHoverBorder       = rgbaColor(0xFFFFFF, 0.18);
+        p.cardPressedBackground = rgbaColor(0x2E2E35, 1.0);
+        p.activeCardBackground  = rgbaColor(0x0A84FF, 0.22);
+        p.activeCardBorder      = rgbaColor(0x389BFF, 0.68);
+        p.activeBadgeBackground = rgbaColor(0x0A84FF, 1.0);
+        p.activeBadgeText       = rgbaColor(0xFFFFFF, 1.0);
+        p.previewBackdrop       = rgbaColor(0x0A0A0C, 1.0);
+        p.checkSelectedColor    = rgbaColor(0x389BFF, 1.0);
+        p.checkUnselectedColor  = rgbaColor(0x8E8E93, 0.72);
+        p.bannerBackground      = rgbaColor(0xF59E0B, 0.16);
+        p.bannerBorder          = rgbaColor(0xF59E0B, 0.40);
+        p.bannerText            = rgbaColor(0xFDE68A, 1.0);
+        p.toastText             = rgbaColor(0xFCD34D, 1.0);
         return p;
     }
 
@@ -114,7 +104,8 @@ static NSColor *rgbaColor(uint32_t hex, CGFloat alpha) {
             p.doneButtonText        = rgbaColor(0x18181B, 1.0);
             p.cardBackground        = rgbaColor(0x27272A, 0.86);
             p.cardBorder            = rgbaColor(0xFFFFFF, 0.04);
-            p.cardHoverBackground   = rgbaColor(0x323236, 0.94);
+            p.cardHoverBackground   = rgbaColor(0x34343A, 0.96);
+            p.cardHoverBorder       = rgbaColor(0xFFFFFF, 0.15);
             p.cardPressedBackground = rgbaColor(0x3F3F46, 0.98);
             p.activeCardBackground  = rgbaColor(0xF59E0B, 0.17);
             p.activeCardBorder      = rgbaColor(0xF59E0B, 0.54);
@@ -140,7 +131,8 @@ static NSColor *rgbaColor(uint32_t hex, CGFloat alpha) {
             p.doneButtonText        = rgbaColor(0xFFFFFF, 1.0);
             p.cardBackground        = rgbaColor(0xFFFFFF, 0.88);
             p.cardBorder            = rgbaColor(0x443C34, 0.06);
-            p.cardHoverBackground   = rgbaColor(0xF3EFEA, 0.96);
+            p.cardHoverBackground   = rgbaColor(0xEFEAE2, 0.98);
+            p.cardHoverBorder       = rgbaColor(0x443C34, 0.16);
             p.cardPressedBackground = rgbaColor(0xEAE2D8, 1.0);
             p.activeCardBackground  = rgbaColor(0xD97706, 0.11);
             p.activeCardBorder      = rgbaColor(0xD97706, 0.48);
@@ -170,8 +162,9 @@ static NSColor *rgbaColor(uint32_t hex, CGFloat alpha) {
         p.doneButtonText        = rgbaColor(0xFFFFFF, 1.0);
         p.cardBackground        = rgbaColor(0xFFFFFF, 0.08);
         p.cardBorder            = rgbaColor(0xFFFFFF, 0.03);
-        p.cardHoverBackground   = rgbaColor(0xFFFFFF, 0.145);
-        p.cardPressedBackground = rgbaColor(0xFFFFFF, 0.21);
+        p.cardHoverBackground   = rgbaColor(0xFFFFFF, 0.16);
+        p.cardHoverBorder       = rgbaColor(0xFFFFFF, 0.16);
+        p.cardPressedBackground = rgbaColor(0xFFFFFF, 0.22);
         p.activeCardBackground  = rgbaColor(0x0A84FF, 0.21);
         p.activeCardBorder      = rgbaColor(0x409CFF, 0.56);
         p.activeBadgeBackground = rgbaColor(0x0A84FF, 1.0);
@@ -195,8 +188,9 @@ static NSColor *rgbaColor(uint32_t hex, CGFloat alpha) {
         p.doneButtonText        = rgbaColor(0xFFFFFF, 1.0);
         p.cardBackground        = rgbaColor(0xFFFFFF, 0.76);
         p.cardBorder            = rgbaColor(0x000000, 0.055);
-        p.cardHoverBackground   = rgbaColor(0xFFFFFF, 0.95);
-        p.cardPressedBackground = rgbaColor(0xE8F2FF, 0.98);
+        p.cardHoverBackground   = rgbaColor(0xEEF2F7, 0.96);
+        p.cardHoverBorder       = rgbaColor(0x000000, 0.13);
+        p.cardPressedBackground = rgbaColor(0xE2ECFC, 0.98);
         p.activeCardBackground  = rgbaColor(0x007AFF, 0.12);
         p.activeCardBorder      = rgbaColor(0x007AFF, 0.45);
         p.activeBadgeBackground = rgbaColor(0x007AFF, 1.0);
@@ -263,16 +257,28 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
     NSArray<NSNumber *> *_selectedDisplayIDs;
 
     BBWindowSizePreset _listSizePreset;
+    BOOL _hasListCustomSize;
     NSSize _listCustomSize;
     BBWindowSizePreset _gridSizePreset;
+    BOOL _hasGridCustomSize;
     NSSize _gridCustomSize;
 
-    NSInteger _hoverOpenDelayMs;
-    NSInteger _expandDurationMs;
-    NSInteger _hoverCloseDelayMs;
-    NSInteger _collapseDurationMs;
+    BOOL _animationEnabled;
+    BBTimingPreset _timingPreset;
+    BOOL _hasCustomTimings;
+    NSInteger _customHoverOpenDelayMs;
+    NSInteger _customExpandDurationMs;
+    NSInteger _customHoverCloseDelayMs;
+    NSInteger _customCollapseDurationMs;
+
+    BBTriggerZonePreset _triggerZonePreset;
+    BOOL _hasCustomTriggerZone;
+    CGFloat _customTriggerWidth;
+    CGFloat _customTriggerHeight;
 
     CGFloat _fontSize;
+    BOOL _hasCustomFontSize;
+    CGFloat _customFontSize;
     BBAppearanceMode _appearanceMode;
     BBThemeStyle _themeStyle;
     BBLanguage _language;
@@ -311,19 +317,81 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
             }
         }
     }
-    _selectedDisplayIDs = [ids copy];
+    // Enforce mutually exclusive single-display selection when not in All Displays mode.
+    if (!_useAllDisplays && ids.count > 1) {
+        _selectedDisplayIDs = @[ids.firstObject];
+    } else {
+        _selectedDisplayIDs = [ids copy];
+    }
 
     _listSizePreset = [self readPresetForKey:kKeyListSizePreset];
     _gridSizePreset = [self readPresetForKey:kKeyGridSizePreset];
     _listCustomSize = [self readCustomSizeForWKey:kKeyListCustomW hKey:kKeyListCustomH mode:BBDisplayModeList];
     _gridCustomSize = [self readCustomSizeForWKey:kKeyGridCustomW hKey:kKeyGridCustomH mode:BBDisplayModeGrid];
+    _hasListCustomSize = [_defaults objectForKey:kKeyListHasCustom]
+        ? [_defaults boolForKey:kKeyListHasCustom]
+        : ([_defaults objectForKey:kKeyListCustomW] != nil);
+    _hasGridCustomSize = [_defaults objectForKey:kKeyGridHasCustom]
+        ? [_defaults boolForKey:kKeyGridHasCustom]
+        : ([_defaults objectForKey:kKeyGridCustomW] != nil);
 
-    _hoverOpenDelayMs = [_defaults objectForKey:kKeyHoverOpenDelay] ? clampInt([_defaults integerForKey:kKeyHoverOpenDelay], 0, 1000) : 60;
-    _expandDurationMs = [_defaults objectForKey:kKeyExpandDuration] ? clampInt([_defaults integerForKey:kKeyExpandDuration], 0, 600) : 140;
-    _hoverCloseDelayMs = [_defaults objectForKey:kKeyHoverCloseDelay] ? clampInt([_defaults integerForKey:kKeyHoverCloseDelay], 0, 1000) : 280;
-    _collapseDurationMs = [_defaults objectForKey:kKeyCollapseDuration] ? clampInt([_defaults integerForKey:kKeyCollapseDuration], 0, 600) : 140;
+    _animationEnabled = [_defaults objectForKey:kKeyAnimationEnabled] ? [_defaults boolForKey:kKeyAnimationEnabled] : YES;
+
+    if ([_defaults objectForKey:kKeyTimingPreset]) {
+        NSInteger rawTP = [_defaults integerForKey:kKeyTimingPreset];
+        _timingPreset = (rawTP >= BBTimingPresetFast && rawTP <= BBTimingPresetCustom) ? (BBTimingPreset)rawTP : BBTimingPresetStandard;
+        _hasCustomTimings = [_defaults boolForKey:kKeyHasCustomTimings];
+        _customHoverOpenDelayMs = [_defaults objectForKey:kKeyCustomOpenDelay] ? clampInt([_defaults integerForKey:kKeyCustomOpenDelay], 0, 1000) : 60;
+        _customExpandDurationMs = [_defaults objectForKey:kKeyCustomExpandDur] ? clampInt([_defaults integerForKey:kKeyCustomExpandDur], 0, 800) : 280;
+        _customHoverCloseDelayMs = [_defaults objectForKey:kKeyCustomCloseDelay] ? clampInt([_defaults integerForKey:kKeyCustomCloseDelay], 0, 1000) : 280;
+        _customCollapseDurationMs = [_defaults objectForKey:kKeyCustomCollapseDur] ? clampInt([_defaults integerForKey:kKeyCustomCollapseDur], 0, 800) : 200;
+    } else {
+        // Migrate legacy timing keys while preserving any previously customized timings.
+        BOOL hasLegacy = ([_defaults objectForKey:kKeyHoverOpenDelay] != nil ||
+                          [_defaults objectForKey:kKeyExpandDuration] != nil ||
+                          [_defaults objectForKey:kKeyHoverCloseDelay] != nil ||
+                          [_defaults objectForKey:kKeyCollapseDuration] != nil);
+        NSInteger o = [_defaults objectForKey:kKeyHoverOpenDelay] ? clampInt([_defaults integerForKey:kKeyHoverOpenDelay], 0, 1000) : 60;
+        NSInteger e = [_defaults objectForKey:kKeyExpandDuration] ? clampInt([_defaults integerForKey:kKeyExpandDuration], 0, 800) : 280;
+        NSInteger c = [_defaults objectForKey:kKeyHoverCloseDelay] ? clampInt([_defaults integerForKey:kKeyHoverCloseDelay], 0, 1000) : 280;
+        NSInteger h = [_defaults objectForKey:kKeyCollapseDuration] ? clampInt([_defaults integerForKey:kKeyCollapseDuration], 0, 800) : 200;
+        _customHoverOpenDelayMs = o;
+        _customExpandDurationMs = e;
+        _customHoverCloseDelayMs = c;
+        _customCollapseDurationMs = h;
+        if (!hasLegacy || (o == 60 && e == 280 && c == 280 && h == 200) || (o == 60 && e == 140 && c == 280 && h == 140)) {
+            _timingPreset = BBTimingPresetStandard;
+            _hasCustomTimings = NO;
+        } else if ((o == 0 && e == 180 && c == 180 && h == 130) || (o == 0 && e == 80 && c == 180 && h == 80)) {
+            _timingPreset = BBTimingPresetFast;
+            _hasCustomTimings = NO;
+        } else if ((o == 140 && e == 380 && c == 400 && h == 280) || (o == 160 && e == 240 && c == 420 && h == 220)) {
+            _timingPreset = BBTimingPresetSmooth;
+            _hasCustomTimings = NO;
+        } else {
+            _timingPreset = BBTimingPresetCustom;
+            _hasCustomTimings = YES;
+        }
+    }
+
+    NSInteger rawTrig = [_defaults objectForKey:kKeyTriggerPreset] ? [_defaults integerForKey:kKeyTriggerPreset] : BBTriggerZonePresetFull;
+    _triggerZonePreset = (rawTrig >= BBTriggerZonePresetShallow && rawTrig <= BBTriggerZonePresetCustom) ? (BBTriggerZonePreset)rawTrig : BBTriggerZonePresetFull;
+    _customTriggerWidth = [_defaults objectForKey:kKeyTriggerCustomW] ? clampFloat([_defaults doubleForKey:kKeyTriggerCustomW], 80.0, 800.0) : 240.0;
+    _customTriggerHeight = [_defaults objectForKey:kKeyTriggerCustomH] ? clampFloat([_defaults doubleForKey:kKeyTriggerCustomH], 4.0, 80.0) : 32.0;
+    _hasCustomTriggerZone = [_defaults objectForKey:kKeyHasCustomTrigger]
+        ? [_defaults boolForKey:kKeyHasCustomTrigger]
+        : ([_defaults objectForKey:kKeyTriggerCustomW] != nil);
 
     _fontSize = [_defaults objectForKey:kKeyFontSize] ? clampFloat([_defaults doubleForKey:kKeyFontSize], 10.0, 22.0) : 13.0;
+    if ([_defaults objectForKey:kKeyHasCustomFontSize]) {
+        _hasCustomFontSize = [_defaults boolForKey:kKeyHasCustomFontSize];
+        _customFontSize = [_defaults objectForKey:kKeyCustomFontSize] ? clampFloat([_defaults doubleForKey:kKeyCustomFontSize], 10.0, 22.0) : _fontSize;
+    } else {
+        BOOL isPresetFont = (fabs(_fontSize - 12.0) < 0.01 || fabs(_fontSize - 13.0) < 0.01 ||
+                             fabs(_fontSize - 15.0) < 0.01 || fabs(_fontSize - 17.0) < 0.01);
+        _hasCustomFontSize = !isPresetFont;
+        _customFontSize = _fontSize;
+    }
 
     NSInteger rawApp = [_defaults objectForKey:kKeyAppearanceMode] ? [_defaults integerForKey:kKeyAppearanceMode] : BBAppearanceModeSystem;
     _appearanceMode = (rawApp >= BBAppearanceModeSystem && rawApp <= BBAppearanceModeDark) ? (BBAppearanceMode)rawApp : BBAppearanceModeSystem;
@@ -407,34 +475,24 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
     return did != 0 && [_selectedDisplayIDs containsObject:@(did)];
 }
 
-- (void)toggleDisplayID:(CGDirectDisplayID)displayID {
+- (void)selectSingleDisplayID:(CGDirectDisplayID)displayID {
     if (displayID == 0) return;
     _batching = YES;
-    NSNumber *key = @(displayID);
-    if (_useAllDisplays) {
-        _useAllDisplays = NO;
-        _selectedDisplayIDs = @[key];
-        [_defaults setBool:NO forKey:kKeyUseAllDisplays];
-        [_defaults setObject:_selectedDisplayIDs forKey:kKeySelectedDisplays];
-    } else {
-        NSMutableArray<NSNumber *> *ids = [_selectedDisplayIDs mutableCopy];
-        if ([ids containsObject:key]) {
-            [ids removeObject:key];
-        } else {
-            [ids addObject:key];
-        }
-        if (ids.count == 0) {
-            _useAllDisplays = YES;
-            _selectedDisplayIDs = @[];
-            [_defaults setBool:YES forKey:kKeyUseAllDisplays];
-            [_defaults setObject:_selectedDisplayIDs forKey:kKeySelectedDisplays];
-        } else {
-            _selectedDisplayIDs = [ids copy];
-            [_defaults setObject:_selectedDisplayIDs forKey:kKeySelectedDisplays];
-        }
-    }
+    _useAllDisplays = NO;
+    _selectedDisplayIDs = @[@(displayID)];
+    [_defaults setBool:NO forKey:kKeyUseAllDisplays];
+    [_defaults setObject:_selectedDisplayIDs forKey:kKeySelectedDisplays];
     _batching = NO;
     [self notifyChanged];
+}
+
+- (void)toggleDisplayID:(CGDirectDisplayID)displayID {
+    if (displayID == 0) return;
+    if (!_useAllDisplays && _selectedDisplayIDs.count == 1 && [_selectedDisplayIDs.firstObject unsignedIntValue] == displayID) {
+        [self selectAllDisplays];
+        return;
+    }
+    [self selectSingleDisplayID:displayID];
 }
 
 - (void)selectAllDisplays {
@@ -504,6 +562,10 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
     [self notifyChanged];
 }
 
+- (BOOL)hasCustomSizeForMode:(BBDisplayMode)mode {
+    return (mode == BBDisplayModeGrid) ? _hasGridCustomSize : _hasListCustomSize;
+}
+
 - (NSSize)customSizeForMode:(BBDisplayMode)mode {
     return (mode == BBDisplayModeGrid) ? _gridCustomSize : _listCustomSize;
 }
@@ -513,15 +575,19 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
     _batching = YES;
     if (mode == BBDisplayModeGrid) {
         _gridCustomSize = clamped;
+        _hasGridCustomSize = YES;
         _gridSizePreset = BBWindowSizePresetCustom;
         [_defaults setDouble:clamped.width forKey:kKeyGridCustomW];
         [_defaults setDouble:clamped.height forKey:kKeyGridCustomH];
+        [_defaults setBool:YES forKey:kKeyGridHasCustom];
         [_defaults setInteger:BBWindowSizePresetCustom forKey:kKeyGridSizePreset];
     } else {
         _listCustomSize = clamped;
+        _hasListCustomSize = YES;
         _listSizePreset = BBWindowSizePresetCustom;
         [_defaults setDouble:clamped.width forKey:kKeyListCustomW];
         [_defaults setDouble:clamped.height forKey:kKeyListCustomH];
+        [_defaults setBool:YES forKey:kKeyListHasCustom];
         [_defaults setInteger:BBWindowSizePresetCustom forKey:kKeyListSizePreset];
     }
     _batching = NO;
@@ -541,55 +607,91 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
 
 #pragma mark - Hover & Animation Timings
 
-- (NSInteger)hoverOpenDelayMs { return _hoverOpenDelayMs; }
+- (BOOL)animationEnabled { return _animationEnabled; }
+- (void)setAnimationEnabled:(BOOL)enabled {
+    if (_animationEnabled == enabled) return;
+    _animationEnabled = enabled;
+    [_defaults setBool:enabled forKey:kKeyAnimationEnabled];
+    [self notifyChanged];
+}
+
+- (BOOL)hasCustomTimings { return _hasCustomTimings; }
+- (NSInteger)customHoverOpenDelayMs { return _customHoverOpenDelayMs; }
+- (NSInteger)customExpandDurationMs { return _customExpandDurationMs; }
+- (NSInteger)customHoverCloseDelayMs { return _customHoverCloseDelayMs; }
+- (NSInteger)customCollapseDurationMs { return _customCollapseDurationMs; }
+
+- (NSInteger)hoverOpenDelayMs {
+    switch (_timingPreset) {
+        case BBTimingPresetFast:     return 0;
+        case BBTimingPresetStandard: return 60;
+        case BBTimingPresetSmooth:   return 140;
+        case BBTimingPresetCustom:   return _customHoverOpenDelayMs;
+    }
+}
 - (void)setHoverOpenDelayMs:(NSInteger)ms {
-    _hoverOpenDelayMs = clampInt(ms, 0, 1000);
-    [_defaults setInteger:_hoverOpenDelayMs forKey:kKeyHoverOpenDelay];
-    [self notifyChanged];
+    [self setTimingsOpenDelay:ms
+               expandDuration:self.expandDurationMs
+                   closeDelay:self.hoverCloseDelayMs
+             collapseDuration:self.collapseDurationMs];
 }
 
-- (NSInteger)expandDurationMs { return _expandDurationMs; }
+- (NSInteger)expandDurationMs {
+    switch (_timingPreset) {
+        case BBTimingPresetFast:     return 180;
+        case BBTimingPresetStandard: return 280;
+        case BBTimingPresetSmooth:   return 380;
+        case BBTimingPresetCustom:   return _customExpandDurationMs;
+    }
+}
 - (void)setExpandDurationMs:(NSInteger)ms {
-    _expandDurationMs = clampInt(ms, 0, 600);
-    [_defaults setInteger:_expandDurationMs forKey:kKeyExpandDuration];
-    [self notifyChanged];
+    [self setTimingsOpenDelay:self.hoverOpenDelayMs
+               expandDuration:ms
+                   closeDelay:self.hoverCloseDelayMs
+             collapseDuration:self.collapseDurationMs];
 }
 
-- (NSInteger)hoverCloseDelayMs { return _hoverCloseDelayMs; }
+- (NSInteger)hoverCloseDelayMs {
+    switch (_timingPreset) {
+        case BBTimingPresetFast:     return 180;
+        case BBTimingPresetStandard: return 280;
+        case BBTimingPresetSmooth:   return 400;
+        case BBTimingPresetCustom:   return _customHoverCloseDelayMs;
+    }
+}
 - (void)setHoverCloseDelayMs:(NSInteger)ms {
-    _hoverCloseDelayMs = clampInt(ms, 0, 1000);
-    [_defaults setInteger:_hoverCloseDelayMs forKey:kKeyHoverCloseDelay];
-    [self notifyChanged];
+    [self setTimingsOpenDelay:self.hoverOpenDelayMs
+               expandDuration:self.expandDurationMs
+                   closeDelay:ms
+             collapseDuration:self.collapseDurationMs];
 }
 
-- (NSInteger)collapseDurationMs { return _collapseDurationMs; }
+- (NSInteger)collapseDurationMs {
+    switch (_timingPreset) {
+        case BBTimingPresetFast:     return 130;
+        case BBTimingPresetStandard: return 200;
+        case BBTimingPresetSmooth:   return 280;
+        case BBTimingPresetCustom:   return _customCollapseDurationMs;
+    }
+}
 - (void)setCollapseDurationMs:(NSInteger)ms {
-    _collapseDurationMs = clampInt(ms, 0, 600);
-    [_defaults setInteger:_collapseDurationMs forKey:kKeyCollapseDuration];
-    [self notifyChanged];
+    [self setTimingsOpenDelay:self.hoverOpenDelayMs
+               expandDuration:self.expandDurationMs
+                   closeDelay:self.hoverCloseDelayMs
+             collapseDuration:ms];
 }
 
 - (BBTimingPreset)currentTimingPreset {
-    if (_hoverOpenDelayMs == 0 && _expandDurationMs == 80 && _hoverCloseDelayMs == 180 && _collapseDurationMs == 80) return BBTimingPresetFast;
-    if (_hoverOpenDelayMs == 60 && _expandDurationMs == 140 && _hoverCloseDelayMs == 280 && _collapseDurationMs == 140) return BBTimingPresetStandard;
-    if (_hoverOpenDelayMs == 160 && _expandDurationMs == 240 && _hoverCloseDelayMs == 420 && _collapseDurationMs == 220) return BBTimingPresetSmooth;
-    return BBTimingPresetCustom;
+    return _timingPreset;
 }
 
 - (void)applyTimingPreset:(BBTimingPreset)preset {
-    switch (preset) {
-        case BBTimingPresetFast:
-            [self setTimingsOpenDelay:0 expandDuration:80 closeDelay:180 collapseDuration:80];
-            break;
-        case BBTimingPresetStandard:
-            [self setTimingsOpenDelay:60 expandDuration:140 closeDelay:280 collapseDuration:140];
-            break;
-        case BBTimingPresetSmooth:
-            [self setTimingsOpenDelay:160 expandDuration:240 closeDelay:420 collapseDuration:220];
-            break;
-        case BBTimingPresetCustom:
-            break;
+    if (preset < BBTimingPresetFast || preset > BBTimingPresetCustom) {
+        preset = BBTimingPresetStandard;
     }
+    _timingPreset = preset;
+    [_defaults setInteger:_timingPreset forKey:kKeyTimingPreset];
+    [self notifyChanged];
 }
 
 - (void)setTimingsOpenDelay:(NSInteger)openDelayMs
@@ -597,26 +699,114 @@ static CGFloat clampFloat(CGFloat v, CGFloat lo, CGFloat hi) {
                  closeDelay:(NSInteger)closeDelayMs
            collapseDuration:(NSInteger)collapseDurationMs {
     _batching = YES;
-    _hoverOpenDelayMs = clampInt(openDelayMs, 0, 1000);
-    _expandDurationMs = clampInt(expandDurationMs, 0, 600);
-    _hoverCloseDelayMs = clampInt(closeDelayMs, 0, 1000);
-    _collapseDurationMs = clampInt(collapseDurationMs, 0, 600);
-    [_defaults setInteger:_hoverOpenDelayMs forKey:kKeyHoverOpenDelay];
-    [_defaults setInteger:_expandDurationMs forKey:kKeyExpandDuration];
-    [_defaults setInteger:_hoverCloseDelayMs forKey:kKeyHoverCloseDelay];
-    [_defaults setInteger:_collapseDurationMs forKey:kKeyCollapseDuration];
+    _customHoverOpenDelayMs = clampInt(openDelayMs, 0, 1000);
+    _customExpandDurationMs = clampInt(expandDurationMs, 0, 800);
+    _customHoverCloseDelayMs = clampInt(closeDelayMs, 0, 1000);
+    _customCollapseDurationMs = clampInt(collapseDurationMs, 0, 800);
+    _hasCustomTimings = YES;
+    _timingPreset = BBTimingPresetCustom;
+    [_defaults setInteger:_customHoverOpenDelayMs forKey:kKeyCustomOpenDelay];
+    [_defaults setInteger:_customExpandDurationMs forKey:kKeyCustomExpandDur];
+    [_defaults setInteger:_customHoverCloseDelayMs forKey:kKeyCustomCloseDelay];
+    [_defaults setInteger:_customCollapseDurationMs forKey:kKeyCustomCollapseDur];
+    [_defaults setBool:YES forKey:kKeyHasCustomTimings];
+    [_defaults setInteger:_timingPreset forKey:kKeyTimingPreset];
     _batching = NO;
     [self notifyChanged];
+}
+
+#pragma mark - Top Hover Trigger Zone
+
+- (BBTriggerZonePreset)triggerZonePreset { return _triggerZonePreset; }
+- (BOOL)hasCustomTriggerZone { return _hasCustomTriggerZone; }
+
+- (void)setTriggerZonePreset:(BBTriggerZonePreset)preset {
+    if (preset < BBTriggerZonePresetShallow || preset > BBTriggerZonePresetCustom) {
+        preset = BBTriggerZonePresetFull;
+    }
+    _triggerZonePreset = preset;
+    [_defaults setInteger:_triggerZonePreset forKey:kKeyTriggerPreset];
+    [self notifyChanged];
+}
+
+- (CGFloat)customTriggerWidth { return _customTriggerWidth; }
+- (void)setCustomTriggerWidth:(CGFloat)width {
+    [self setCustomTriggerWidth:width height:_customTriggerHeight];
+}
+
+- (CGFloat)customTriggerHeight { return _customTriggerHeight; }
+- (void)setCustomTriggerHeight:(CGFloat)height {
+    [self setCustomTriggerWidth:_customTriggerWidth height:height];
+}
+
+- (void)setCustomTriggerWidth:(CGFloat)width height:(CGFloat)height {
+    _batching = YES;
+    _customTriggerWidth = round(clampFloat(width, 80.0, 800.0));
+    _customTriggerHeight = round(clampFloat(height, 4.0, 80.0));
+    _hasCustomTriggerZone = YES;
+    _triggerZonePreset = BBTriggerZonePresetCustom;
+    [_defaults setDouble:_customTriggerWidth forKey:kKeyTriggerCustomW];
+    [_defaults setDouble:_customTriggerHeight forKey:kKeyTriggerCustomH];
+    [_defaults setBool:YES forKey:kKeyHasCustomTrigger];
+    [_defaults setInteger:_triggerZonePreset forKey:kKeyTriggerPreset];
+    _batching = NO;
+    [self notifyChanged];
+}
+
+- (NSSize)resolvedTriggerSizeForScreen:(nullable NSScreen *)screen {
+    CGFloat barThickness = NSStatusBar.systemStatusBar ? NSStatusBar.systemStatusBar.thickness : 24.0;
+    CGFloat safeTop = screen ? screen.safeAreaInsets.top : 0.0;
+    CGFloat band = MAX(22.0, MAX(safeTop, barThickness));
+    CGFloat defaultW = 240.0;
+    if (screen && safeTop > 0) {
+        CGFloat notch = NSMinX(screen.auxiliaryTopRightArea) - NSMaxX(screen.auxiliaryTopLeftArea);
+        if (notch > 0) defaultW = MAX(defaultW, notch + 36.0);
+    }
+
+    switch (_triggerZonePreset) {
+        case BBTriggerZonePresetShallow:
+            return NSMakeSize(defaultW, round(MAX(8.0, band * 0.35)));
+        case BBTriggerZonePresetHalf:
+            return NSMakeSize(defaultW, round(MAX(12.0, band * 0.55)));
+        case BBTriggerZonePresetFull:
+            return NSMakeSize(defaultW, round(band));
+        case BBTriggerZonePresetDeep:
+            return NSMakeSize(MAX(defaultW, 280.0), round(MIN(80.0, band + 14.0)));
+        case BBTriggerZonePresetCustom: {
+            CGFloat maxW = screen ? MAX(80.0, screen.frame.size.width - 40.0) : 800.0;
+            return NSMakeSize(round(MIN(_customTriggerWidth, maxW)), round(_customTriggerHeight));
+        }
+    }
 }
 
 #pragma mark - Font Size
 
 - (CGFloat)fontSize { return _fontSize; }
+- (BOOL)hasCustomFontSize { return _hasCustomFontSize; }
+- (CGFloat)customFontSize { return _customFontSize; }
 
 - (void)setFontSize:(CGFloat)fontSize {
     _fontSize = round(clampFloat(fontSize, 10.0, 22.0) * 2.0) / 2.0;
     [_defaults setDouble:_fontSize forKey:kKeyFontSize];
     [self notifyChanged];
+}
+
+- (void)setCustomFontSize:(CGFloat)fontSize {
+    _batching = YES;
+    CGFloat clamped = round(clampFloat(fontSize, 10.0, 22.0) * 2.0) / 2.0;
+    _customFontSize = clamped;
+    _hasCustomFontSize = YES;
+    _fontSize = clamped;
+    [_defaults setDouble:_customFontSize forKey:kKeyCustomFontSize];
+    [_defaults setBool:YES forKey:kKeyHasCustomFontSize];
+    [_defaults setDouble:_fontSize forKey:kKeyFontSize];
+    _batching = NO;
+    [self notifyChanged];
+}
+
+- (void)applySavedCustomFontSize {
+    if (!_hasCustomFontSize) return;
+    self.fontSize = _customFontSize;
 }
 
 - (CGFloat)subtitleFontSize {
@@ -729,7 +919,7 @@ static void showWarningAlert(NSString *title, NSString *message) {
 @implementation BBSettingsDialogs
 
 + (void)promptCustomSizeForMode:(BBDisplayMode)mode store:(BBSettingsStore *)store {
-    NSSize current = ([store sizePresetForMode:mode] == BBWindowSizePresetCustom)
+    NSSize current = [store hasCustomSizeForMode:mode]
         ? [store customSizeForMode:mode]
         : [BBSettingsStore referenceSizeForPreset:[store sizePresetForMode:mode] mode:mode];
 
@@ -778,11 +968,16 @@ static void showWarningAlert(NSString *title, NSString *message) {
     [alert addButtonWithTitle:BBStr(@"应用", @"Apply")];
     [alert addButtonWithTitle:BBStr(@"取消", @"Cancel")];
 
+    NSInteger initOpen = store.hasCustomTimings ? store.customHoverOpenDelayMs : store.hoverOpenDelayMs;
+    NSInteger initExp  = store.hasCustomTimings ? store.customExpandDurationMs : store.expandDurationMs;
+    NSInteger initCls  = store.hasCustomTimings ? store.customHoverCloseDelayMs : store.hoverCloseDelayMs;
+    NSInteger initCol  = store.hasCustomTimings ? store.customCollapseDurationMs : store.collapseDurationMs;
+
     NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 276, 124)];
-    NSTextField *openDelay = makeDialogRow(box, 96, BBStr(@"悬停触发延迟：", @"Hover Delay:"), [NSString stringWithFormat:@"%ld", (long)store.hoverOpenDelayMs], @"ms", @"0–1000");
-    NSTextField *expandDur = makeDialogRow(box, 66, BBStr(@"展开动画时长：", @"Expand Duration:"), [NSString stringWithFormat:@"%ld", (long)store.expandDurationMs], @"ms", @"0–600");
-    NSTextField *closeDelay = makeDialogRow(box, 36, BBStr(@"移出收起延迟：", @"Hide Delay:"), [NSString stringWithFormat:@"%ld", (long)store.hoverCloseDelayMs], @"ms", @"0–1000");
-    NSTextField *collapseDur = makeDialogRow(box, 6, BBStr(@"收起动画时长：", @"Collapse Duration:"), [NSString stringWithFormat:@"%ld", (long)store.collapseDurationMs], @"ms", @"0–600");
+    NSTextField *openDelay = makeDialogRow(box, 96, BBStr(@"悬停触发延迟：", @"Hover Delay:"), [NSString stringWithFormat:@"%ld", (long)initOpen], @"ms", @"0–1000");
+    NSTextField *expandDur = makeDialogRow(box, 66, BBStr(@"展开动画时长：", @"Expand Duration:"), [NSString stringWithFormat:@"%ld", (long)initExp], @"ms", @"0–800");
+    NSTextField *closeDelay = makeDialogRow(box, 36, BBStr(@"移出收起延迟：", @"Hide Delay:"), [NSString stringWithFormat:@"%ld", (long)initCls], @"ms", @"0–1000");
+    NSTextField *collapseDur = makeDialogRow(box, 6, BBStr(@"收起动画时长：", @"Collapse Duration:"), [NSString stringWithFormat:@"%ld", (long)initCol], @"ms", @"0–800");
     openDelay.nextKeyView = expandDur;
     expandDur.nextKeyView = closeDelay;
     closeDelay.nextKeyView = collapseDur;
@@ -810,6 +1005,41 @@ static void showWarningAlert(NSString *title, NSString *message) {
               collapseDuration:(NSInteger)llround(h)];
 }
 
++ (void)promptCustomTriggerZoneWithStore:(BBSettingsStore *)store {
+    NSSize cur = store.hasCustomTriggerZone
+        ? NSMakeSize(store.customTriggerWidth, store.customTriggerHeight)
+        : [store resolvedTriggerSizeForScreen:NSScreen.mainScreen];
+
+    NSAlert *alert = [NSAlert new];
+    alert.alertStyle = NSAlertStyleInformational;
+    alert.messageText = BBStr(@"自定义顶部触发区域", @"Custom Top Trigger Area");
+    alert.informativeText = BBStr(@"设置屏幕顶部中央热区的宽度与向下触发深度（深度越大越容易触发，越小越防误触）。",
+                                  @"Set the top-center hover hotzone width and downward trigger depth (larger depth is easier to hit; smaller prevents accidental triggers).");
+    [alert addButtonWithTitle:BBStr(@"应用", @"Apply")];
+    [alert addButtonWithTitle:BBStr(@"取消", @"Cancel")];
+
+    NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 276, 62)];
+    NSTextField *wField = makeDialogRow(box, 34, BBStr(@"热区宽度：", @"Trigger Width:"), [NSString stringWithFormat:@"%.0f", cur.width], @"pt", @"80–800");
+    NSTextField *hField = makeDialogRow(box, 4,  BBStr(@"向下深度：", @"Trigger Depth:"), [NSString stringWithFormat:@"%.0f", cur.height], @"pt", @"4–80");
+    wField.nextKeyView = hField;
+    hField.nextKeyView = wField;
+    alert.accessoryView = box;
+    alert.window.level = NSStatusWindowLevel + 2;
+    alert.window.initialFirstResponder = wField;
+
+    [NSApp activateIgnoringOtherApps:YES];
+    if ([alert runModal] != NSAlertFirstButtonReturn) return;
+
+    CGFloat w = 0, h = 0;
+    if (![BBSettingsStore parseDimensionText:wField.stringValue outValue:&w] ||
+        ![BBSettingsStore parseDimensionText:hField.stringValue outValue:&h] || w <= 0 || h <= 0) {
+        showWarningAlert(BBStr(@"参数无效", @"Invalid Trigger Area"),
+                         BBStr(@"请输入正数宽高（例如宽 240、深度 32）。", @"Please enter positive numbers (e.g. width 240, depth 32)."));
+        return;
+    }
+    [store setCustomTriggerWidth:w height:h];
+}
+
 + (void)promptCustomFontSizeWithStore:(BBSettingsStore *)store {
     NSAlert *alert = [NSAlert new];
     alert.alertStyle = NSAlertStyleInformational;
@@ -820,9 +1050,10 @@ static void showWarningAlert(NSString *title, NSString *message) {
     [alert addButtonWithTitle:BBStr(@"取消", @"Cancel")];
 
     NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 276, 32)];
-    NSString *fontText = (fabs(store.fontSize - round(store.fontSize)) < 0.01)
-        ? [NSString stringWithFormat:@"%.0f", store.fontSize]
-        : [NSString stringWithFormat:@"%.1f", store.fontSize];
+    CGFloat initFont = store.hasCustomFontSize ? store.customFontSize : store.fontSize;
+    NSString *fontText = (fabs(initFont - round(initFont)) < 0.01)
+        ? [NSString stringWithFormat:@"%.0f", initFont]
+        : [NSString stringWithFormat:@"%.1f", initFont];
     NSTextField *field = makeDialogRow(box, 4, BBStr(@"主标题字号：", @"Title Font Size:"), fontText, @"pt", @"10–22");
     alert.accessoryView = box;
     alert.window.level = NSStatusWindowLevel + 2;
@@ -837,7 +1068,7 @@ static void showWarningAlert(NSString *title, NSString *message) {
                          BBStr(@"请输入 10 到 22 之间的数字。", @"Please enter a number between 10 and 22."));
         return;
     }
-    store.fontSize = val;
+    [store setCustomFontSize:val];
 }
 
 @end

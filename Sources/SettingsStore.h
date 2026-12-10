@@ -24,6 +24,14 @@ typedef NS_ENUM(NSInteger, BBTimingPreset) {
     BBTimingPresetCustom = 3
 };
 
+typedef NS_ENUM(NSInteger, BBTriggerZonePreset) {
+    BBTriggerZonePresetShallow = 0, // 仅顶边（极防误触）
+    BBTriggerZonePresetHalf = 1,    // 菜单栏上半区
+    BBTriggerZonePresetFull = 2,    // 整个菜单栏（默认）
+    BBTriggerZonePresetDeep = 3,    // 宽松区域（向下延伸）
+    BBTriggerZonePresetCustom = 4   // 自定义宽高
+};
+
 typedef NS_ENUM(NSInteger, BBAppearanceMode) {
     BBAppearanceModeSystem = 0,
     BBAppearanceModeLight = 1,
@@ -59,6 +67,7 @@ NSString *BBStr(NSString *zh, NSString *en);
 @property(nonatomic, strong) NSColor *cardBackground;
 @property(nonatomic, strong) NSColor *cardBorder;
 @property(nonatomic, strong) NSColor *cardHoverBackground;
+@property(nonatomic, strong) NSColor *cardHoverBorder;
 @property(nonatomic, strong) NSColor *cardPressedBackground;
 @property(nonatomic, strong) NSColor *activeCardBackground;
 @property(nonatomic, strong) NSColor *activeCardBorder;
@@ -92,17 +101,19 @@ NSArray<BBDisplayOption *> *BBCurrentDisplayOptions(void);
 // Display mode (list vs horizontal grid cards)
 @property(nonatomic, assign) BBDisplayMode displayMode;
 
-// Multi-display selection
+// Display selection (mutually exclusive: All Displays vs single specific display)
 @property(nonatomic, assign) BOOL useAllDisplays;
 @property(nonatomic, copy) NSArray<NSNumber *> *selectedDisplayIDs;
 - (BOOL)isDisplayIDSelected:(CGDirectDisplayID)displayID;
 - (BOOL)isScreenEnabled:(NSScreen *)screen;
+- (void)selectSingleDisplayID:(CGDirectDisplayID)displayID;
 - (void)toggleDisplayID:(CGDirectDisplayID)displayID;
 - (void)selectAllDisplays;
 
 // Independent window size preferences for List and Grid modes
 - (BBWindowSizePreset)sizePresetForMode:(BBDisplayMode)mode;
 - (void)setSizePreset:(BBWindowSizePreset)preset forMode:(BBDisplayMode)mode;
+- (BOOL)hasCustomSizeForMode:(BBDisplayMode)mode;
 - (NSSize)customSizeForMode:(BBDisplayMode)mode;
 - (void)setCustomSize:(NSSize)size forMode:(BBDisplayMode)mode;
 - (NSSize)resolvedMaxSizeForMode:(BBDisplayMode)mode screen:(nullable NSScreen *)screen;
@@ -111,10 +122,16 @@ NSArray<BBDisplayOption *> *BBCurrentDisplayOptions(void);
 + (BOOL)parseDimensionText:(NSString *)text outValue:(CGFloat *)outValue;
 
 // Hover & animation timings (milliseconds)
+@property(nonatomic, assign) BOOL animationEnabled;
 @property(nonatomic, assign) NSInteger hoverOpenDelayMs;
 @property(nonatomic, assign) NSInteger expandDurationMs;
 @property(nonatomic, assign) NSInteger hoverCloseDelayMs;
 @property(nonatomic, assign) NSInteger collapseDurationMs;
+@property(nonatomic, readonly) BOOL hasCustomTimings;
+@property(nonatomic, readonly) NSInteger customHoverOpenDelayMs;
+@property(nonatomic, readonly) NSInteger customExpandDurationMs;
+@property(nonatomic, readonly) NSInteger customHoverCloseDelayMs;
+@property(nonatomic, readonly) NSInteger customCollapseDurationMs;
 - (BBTimingPreset)currentTimingPreset;
 - (void)applyTimingPreset:(BBTimingPreset)preset;
 - (void)setTimingsOpenDelay:(NSInteger)openDelayMs
@@ -122,9 +139,21 @@ NSArray<BBDisplayOption *> *BBCurrentDisplayOptions(void);
                  closeDelay:(NSInteger)closeDelayMs
            collapseDuration:(NSInteger)collapseDurationMs;
 
+// Top hover trigger zone
+@property(nonatomic, assign) BBTriggerZonePreset triggerZonePreset;
+@property(nonatomic, readonly) BOOL hasCustomTriggerZone;
+@property(nonatomic, assign) CGFloat customTriggerWidth;
+@property(nonatomic, assign) CGFloat customTriggerHeight;
+- (void)setCustomTriggerWidth:(CGFloat)width height:(CGFloat)height;
+- (NSSize)resolvedTriggerSizeForScreen:(nullable NSScreen *)screen;
+
 // Typography
 @property(nonatomic, assign) CGFloat fontSize;
 @property(nonatomic, readonly) CGFloat subtitleFontSize;
+@property(nonatomic, readonly) BOOL hasCustomFontSize;
+@property(nonatomic, readonly) CGFloat customFontSize;
+- (void)setCustomFontSize:(CGFloat)fontSize;
+- (void)applySavedCustomFontSize;
 
 // Appearance & Theme
 @property(nonatomic, assign) BBAppearanceMode appearanceMode;
@@ -145,6 +174,7 @@ NSArray<BBDisplayOption *> *BBCurrentDisplayOptions(void);
 @interface BBSettingsDialogs : NSObject
 + (void)promptCustomSizeForMode:(BBDisplayMode)mode store:(BBSettingsStore *)store;
 + (void)promptCustomTimingsWithStore:(BBSettingsStore *)store;
++ (void)promptCustomTriggerZoneWithStore:(BBSettingsStore *)store;
 + (void)promptCustomFontSizeWithStore:(BBSettingsStore *)store;
 @end
 
