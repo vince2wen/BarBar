@@ -150,24 +150,39 @@
 
 @end
 
+@class BBInteractiveRow;
+
+@protocol BBRowDragDelegate <NSObject>
+- (BOOL)rowCanBeginDrag:(BBInteractiveRow *)row;
+- (void)rowDidBeginDrag:(BBInteractiveRow *)row event:(NSEvent *)event;
+- (void)rowDidContinueDrag:(BBInteractiveRow *)row event:(NSEvent *)event;
+- (void)rowDidEndDrag:(BBInteractiveRow *)row cancelled:(BOOL)cancelled;
+@end
+
 @interface BBInteractiveRow : NSView
 @property(nonatomic, strong) BBCard *card;
 @property(nonatomic, strong) BBManageItem *manageItem;
 @property(nonatomic, strong) BBThemePalette *palette;
+@property(nonatomic, assign) NSUInteger cardIndex;
 @property(nonatomic, assign) BOOL activeStyle;
 @property(nonatomic, assign) BOOL hovered;
+@property(nonatomic, assign) BOOL dragging;
 @property(nonatomic, weak) id clickTarget;
 @property(nonatomic, assign) SEL clickAction;
+@property(nonatomic, weak) id<BBRowDragDelegate> dragDelegate;
 @property(nonatomic, weak) BBCloseButton *closeButton;
 @property(nonatomic, weak) NSView *hoverFadeOutView;
 @property(nonatomic, weak) NSView *previewBox;
 @property(nonatomic, weak) NSImageView *previewPlaceholder;
 - (void)setHoveredState:(BOOL)hovered animated:(BOOL)animated;
+- (void)cancelDragVisuals;
 @end
 
 @implementation BBInteractiveRow {
     NSTrackingArea *_tracking;
     BOOL _pressed;
+    BOOL _dragStarted;
+    NSPoint _mouseDownScreenPt;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -205,6 +220,17 @@
 
 - (void)updateAppearance {
     BBThemePalette *p = _palette;
+    if (_dragging) {
+        self.layer.backgroundColor = (_activeStyle ? p.activeCardBackground : p.cardHoverBackground).CGColor;
+        self.layer.borderWidth = 1.25;
+        self.layer.borderColor = (_activeStyle ? p.activeCardBorder : (p.cardHoverBorder ?: p.cardBorder)).CGColor;
+        self.layer.shadowColor = NSColor.blackColor.CGColor;
+        self.layer.shadowOpacity = p.isDark ? 0.44f : 0.22f;
+        self.layer.shadowRadius = 10.0;
+        self.layer.shadowOffset = CGSizeMake(0, -4);
+        return;
+    }
+    self.layer.shadowOpacity = 0.0f;
     if (_pressed) {
         self.layer.backgroundColor = p.cardPressedBackground.CGColor;
     } else if (_hovered) {
@@ -226,7 +252,16 @@
     }
 }
 
+- (void)cancelDragVisuals {
+    _pressed = NO;
+    _dragStarted = NO;
+    _dragging = NO;
+    self.alphaValue = 1.0;
+    [self updateAppearance];
+}
+
 - (void)setHoveredState:(BOOL)hovered animated:(BOOL)animated {
+    if (_dragging) return;
     if (_hovered == hovered) return;
     _hovered = hovered;
     if (!hovered) {
@@ -277,13 +312,40 @@
 - (void)mouseDown:(NSEvent *)event {
     (void)event;
     _pressed = YES;
+    _dragStarted = NO;
+    _mouseDownScreenPt = NSEvent.mouseLocation;
     [self updateAppearance];
+}
+
+- (void)mouseDragged:(NSEvent *)event {
+    if (!_pressed || !_dragDelegate) return;
+    if (!_dragStarted) {
+        NSPoint cur = NSEvent.mouseLocation;
+        if (hypot(cur.x - _mouseDownScreenPt.x, cur.y - _mouseDownScreenPt.y) < 5.0) return;
+        if (![_dragDelegate rowCanBeginDrag:self]) return;
+        _dragStarted = YES;
+        _dragging = YES;
+        if (_closeButton) _closeButton.alphaValue = 0.0;
+        if (_hoverFadeOutView) _hoverFadeOutView.alphaValue = 1.0;
+        [self updateAppearance];
+        [_dragDelegate rowDidBeginDrag:self event:event];
+    }
+    if (_dragStarted) {
+        [_dragDelegate rowDidContinueDrag:self event:event];
+    }
 }
 
 - (void)mouseUp:(NSEvent *)event {
     BOOL wasPressed = _pressed;
+    BOOL wasDragging = _dragStarted;
     _pressed = NO;
+    _dragStarted = NO;
+    _dragging = NO;
     [self updateAppearance];
+    if (wasDragging) {
+        [_dragDelegate rowDidEndDrag:self cancelled:NO];
+        return;
+    }
     if (!wasPressed) return;
     NSPoint loc = [self convertPoint:event.locationInWindow fromView:nil];
     if (NSPointInRect(loc, self.bounds) && _clickTarget && _clickAction) {
@@ -335,7 +397,7 @@ static NSTextField *makeLabel(NSString *text, CGFloat size, NSFontWeight weight,
 
 static NSString * const kBarBarGitHubURL = @"https://github.com/vince2wen/BarBar";
 
-@interface App : NSObject <NSApplicationDelegate, NSMenuDelegate> @end
+@interface App : NSObject <NSApplicationDelegate, NSMenuDelegate, BBRowDragDelegate> @end
 @implementation App {
     BBPanel *_panel;
     NSStatusItem *_status;
@@ -379,6 +441,20 @@ static NSString * const kBarBarGitHubURL = @"https://github.com/vince2wen/BarBar
     NSRange _mountedCardRange;
     NSUInteger _cardColumns;
     CGFloat _cardStride;
+    CGFloat _cardSlotW;
+    CGFloat _cardSlotH;
+    CGFloat _cardGapX;
+    CGFloat _cardTopOffset;
+    BBDisplayMode _cardDisplayMode;
+    BBThemePalette *_cardPalette;
+    CGFloat _cardPrimaryFont;
+    CGFloat _cardSubFont;
+    BBInteractiveRow *_draggingRow;
+    NSMutableArray<BBInteractiveRow *> *_dragOrderedRows;
+    NSUInteger _dragSourceIndex;
+    NSUInteger _dragCurrentIndex;
+    NSPoint _dragGrabOffset;
+    NSArray<BBCard *> *_dragInitialCards;
     BOOL _prefetching;
     BOOL _animatingRemoval;
     BOOL _suppress;
@@ -1141,6 +1217,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         [BBWindowPreviewCache.sharedCache clear];
     }
     if (!_panel.visible) return;
+    [self cancelActiveDrag];
     _animGeneration++;
     _expanding = NO;
     _collapsing = NO;
@@ -1341,7 +1418,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 }
 
 - (void)syncHoveredRowForScreenPoint:(NSPoint)screenPoint animated:(BOOL)animated {
-    if (!_panel.visible || _expanding || _collapsing || _animatingRemoval) return;
+    if (!_panel.visible || _expanding || _collapsing || _animatingRemoval || _draggingRow) return;
     NSPoint winPt = [_panel convertPointFromScreen:screenPoint];
     NSPoint clipPt = [_scroll.contentView convertPoint:winPt fromView:nil];
     BOOL inViewport = !_scroll.hidden && NSPointInRect(clipPt, _scroll.contentView.bounds);
@@ -1413,6 +1490,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 }
 
 - (void)hideImmediate {
+    [self cancelActiveDrag];
     _animGeneration++;
     _generation++;
     _expanding = NO;
@@ -1562,6 +1640,12 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
             if (!_managing) [self renderCards:_cards ?: @[] message:_empty.stringValue];
         }
 
+        if (_draggingRow) {
+            _outside = 0;
+            [self stepDragAutoScroll];
+            return;
+        }
+
         CGFloat bridgeTop = NSMaxY(_screen.frame);
         NSRect panelKeepZone = NSMakeRect(NSMinX(_targetFrame) - 6.0,
                                           NSMinY(_targetFrame) - 6.0,
@@ -1603,11 +1687,11 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
 - (void)cardViewportChanged:(NSNotification *)note {
     (void)note;
-    if (_viewportRefreshQueued || !_panel.visible || _managing) return;
+    if (_viewportRefreshQueued || !_panel.visible || _managing || _draggingRow) return;
     _viewportRefreshQueued = YES;
     dispatch_async(dispatch_get_main_queue(), ^{
         self->_viewportRefreshQueued = NO;
-        if (!self->_panel.visible || self->_managing || self->_collapsing) return;
+        if (!self->_panel.visible || self->_managing || self->_collapsing || self->_draggingRow) return;
         NSRange visible = [self cardRangeInViewport:self->_scroll.documentVisibleRect padding:0];
         if (visible.length && !NSEqualRanges(NSIntersectionRange(visible, self->_mountedCardRange), visible))
             [self renderCards:self->_cards message:self->_empty.stringValue];
@@ -1731,7 +1815,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 }
 
 - (void)refresh {
-    if (_busy || _managing || _animatingRemoval) return;
+    if (_busy || _managing || _animatingRemoval || _draggingRow) return;
     _busy = YES;
     _refresh = now();
     NSUInteger gen = _generation;
@@ -1744,7 +1828,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
             NSArray<BBCard *> *fresh = BBReadCardsForEntries(entries, previous, &message);
             dispatch_async(dispatch_get_main_queue(), ^{
                 self->_busy = NO;
-                if (gen != self->_generation || !self->_panel.visible || self->_managing || NSEvent.pressedMouseButtons) {
+                if (gen != self->_generation || !self->_panel.visible || self->_managing || self->_draggingRow || NSEvent.pressedMouseButtons) {
                     return;
                 }
                 BOOL same = self->_cards && fresh.count == self->_cards.count &&
@@ -1942,170 +2026,448 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _rows.frame = NSMakeRect(0, 0, rw, contentH);
     [_scroll.contentView scrollToPoint:NSMakePoint(0, MAX(0, MIN(scrollY, contentH - visibleListH)))];
     [_scroll reflectScrolledClipView:_scroll.contentView];
+    _cardDisplayMode = mode;
+    _cardPalette = palette;
+    _cardPrimaryFont = primaryFont;
+    _cardSubFont = subFont;
     _cardColumns = mode == BBDisplayModeGrid ? MAX(1, gridCols) : 1;
     _cardStride = mode == BBDisplayModeGrid ? gridCardH + gridGap : listRowH;
+    _cardGapX = mode == BBDisplayModeGrid ? gridGap : 0.0;
+    _cardTopOffset = mode == BBDisplayModeGrid ? 0.0 : 2.0;
+    _cardSlotW = (mode == BBDisplayModeGrid)
+        ? floor((rw - (gridCols - 1) * gridGap) / MAX(1, gridCols))
+        : rw;
+    _cardSlotH = (mode == BBDisplayModeGrid) ? gridCardH : (listRowH - 5.0);
     // Keep the full scroll extent, but mount only the viewport and one band on each side.
     _mountedCardRange = [self cardRangeInViewport:_scroll.documentVisibleRect padding:1];
 
-    if (mode == BBDisplayModeGrid) {
-        // Recompute card width against actual scroll clip width (accounts for scroller if visible)
-        CGFloat actualCardW = floor((rw - (gridCols - 1) * gridGap) / MAX(1, gridCols));
+    for (NSUInteger i = _mountedCardRange.location; i < NSMaxRange(_mountedCardRange); i++) {
+        BBInteractiveRow *row = [self makeCardRowAtIndex:i];
+        if (row) [_rows addSubview:row];
+    }
+
+    if (mode == BBDisplayModeGrid) [self syncGridImages];
+    [self syncHoveredRowForScreenPoint:NSEvent.mouseLocation animated:NO];
+}
+
+- (NSRect)frameForCardSlotAtIndex:(NSUInteger)idx {
+    NSUInteger cols = MAX(1, _cardColumns);
+    NSUInteger col = idx % cols;
+    NSUInteger row = idx / cols;
+    return NSMakeRect(col * (_cardSlotW + _cardGapX),
+                      row * _cardStride + _cardTopOffset,
+                      _cardSlotW,
+                      _cardSlotH);
+}
+
+- (BBInteractiveRow *)makeCardRowAtIndex:(NSUInteger)i {
+    if (i >= _cards.count) return nil;
+    BBCard *c = _cards[i];
+    BBSettingsStore *settings = BBSettingsStore.sharedStore;
+    BBThemePalette *palette = _cardPalette ?: [settings resolvedPalette];
+    CGFloat primaryFont = _cardPrimaryFont > 0 ? _cardPrimaryFont : settings.fontSize;
+    CGFloat subFont = _cardSubFont > 0 ? _cardSubFont : settings.subtitleFontSize;
+    NSRect slotFrame = [self frameForCardSlotAtIndex:i];
+
+    BBInteractiveRow *row = [[BBInteractiveRow alloc] initWithFrame:slotFrame];
+    row.card = c;
+    row.cardIndex = i;
+    row.palette = palette;
+    row.activeStyle = c.isActive;
+    row.clickTarget = self;
+    row.clickAction = @selector(chooseCard:);
+    row.dragDelegate = self;
+    [row setAccessibilityElement:YES];
+    [row setAccessibilityRole:NSAccessibilityButtonRole];
+    [row setAccessibilityLabel:c.caption.length ? [NSString stringWithFormat:@"%@ · %@", c.profile, c.caption] : c.profile];
+
+    if (_cardDisplayMode == BBDisplayModeGrid) {
+        CGFloat actualCardW = slotFrame.size.width;
+        CGFloat gridCardH = slotFrame.size.height;
         CGFloat previewH = round((actualCardW - 14.0) * 0.60);
-        for (NSUInteger i = _mountedCardRange.location; i < NSMaxRange(_mountedCardRange); i++) {
-            BBCard *c = cards[i];
-            NSUInteger col = i % gridCols;
-            NSUInteger r = i / gridCols;
-            CGFloat x = col * (actualCardW + gridGap);
-            CGFloat y = r * (gridCardH + gridGap);
 
-            BBInteractiveRow *tile = [[BBInteractiveRow alloc] initWithFrame:NSMakeRect(x, y, actualCardW, gridCardH)];
-            tile.card = c;
-            tile.palette = palette;
-            tile.activeStyle = c.isActive;
-            tile.clickTarget = self;
-            tile.clickAction = @selector(chooseCard:);
-            [tile setAccessibilityElement:YES];
-            [tile setAccessibilityRole:NSAccessibilityButtonRole];
-            [tile setAccessibilityLabel:c.caption.length ? [NSString stringWithFormat:@"%@ · %@", c.profile, c.caption] : c.profile];
+        // Preview area (top)
+        NSRect previewFrame = NSMakeRect(7, 7, actualCardW - 14, previewH);
+        NSView *previewBox = [[NSView alloc] initWithFrame:previewFrame];
+        previewBox.wantsLayer = YES;
+        previewBox.layer.cornerRadius = 7;
+        previewBox.layer.masksToBounds = YES;
+        previewBox.layer.backgroundColor = palette.previewBackdrop.CGColor;
+        [row addSubview:previewBox];
 
-            // Preview area (top)
-            NSRect previewFrame = NSMakeRect(7, 7, actualCardW - 14, previewH);
-            NSView *previewBox = [[NSView alloc] initWithFrame:previewFrame];
-            previewBox.wantsLayer = YES;
-            previewBox.layer.cornerRadius = 7;
-            previewBox.layer.masksToBounds = YES;
-            previewBox.layer.backgroundColor = palette.previewBackdrop.CGColor;
-            [tile addSubview:previewBox];
-
-            previewBox.layer.contentsGravity = kCAGravityResizeAspectFill;
-            tile.previewBox = previewBox;
-            CGFloat bigIcon = MIN(42.0, previewH * 0.45);
-            NSImageView *placeholder = [[NSImageView alloc] initWithFrame:NSMakeRect(
-                round((previewFrame.size.width - bigIcon) / 2.0),
-                round((previewFrame.size.height - bigIcon) / 2.0) + (c.isMinimized ? 8 : 0),
-                bigIcon, bigIcon)];
-            placeholder.image = c.icon;
-            placeholder.imageScaling = NSImageScaleProportionallyUpOrDown;
-            [previewBox addSubview:placeholder];
-            tile.previewPlaceholder = placeholder;
-            if (c.isMinimized) {
-                NSTextField *minTag = makeLabel(BBStr(@"已最小化", @"Minimized"), 10.5, NSFontWeightMedium, palette.secondaryText);
-                minTag.alignment = NSTextAlignmentCenter;
-                minTag.frame = NSMakeRect(6, 8, previewFrame.size.width - 12, 14);
-                [previewBox addSubview:minTag];
-            }
-
-            if (c.isActive) {
-                NSString *actStr = BBStr(@"当前", @"Active");
-                CGFloat pillW = [settings isChinese] ? 32.0 : 42.0;
-                NSView *pill = [[NSView alloc] initWithFrame:NSMakeRect(previewFrame.size.width - pillW - 6, previewFrame.size.height - 22, pillW, 16)];
-                pill.wantsLayer = YES;
-                pill.layer.cornerRadius = 5;
-                pill.layer.backgroundColor = palette.activeBadgeBackground.CGColor;
-                NSTextField *pillText = makeLabel(actStr, 9.5, NSFontWeightSemibold, palette.activeBadgeText);
-                pillText.alignment = NSTextAlignmentCenter;
-                pillText.frame = NSMakeRect(0, 1, pillW, 13);
-                [pill addSubview:pillText];
-                [previewBox addSubview:pill];
-            }
-
-            // Footer area (icon + title + subtitle)
-            CGFloat footerY = 7 + previewH + 7;
-            CGFloat footerH = gridCardH - footerY - 6;
-            CGFloat smallIcon = MIN(26.0, MAX(18.0, round(primaryFont * 1.45)));
-            NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(8, footerY + round((footerH - smallIcon) / 2.0), smallIcon, smallIcon)];
-            iconView.image = c.icon;
-            iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
-            [tile addSubview:iconView];
-
-            CGFloat tx = 8 + smallIcon + 7;
-            CGFloat tw = actualCardW - tx - 8;
-            CGFloat pLineH = ceil(primaryFont * 1.32);
-            CGFloat sLineH = ceil(subFont * 1.32);
-            BOOL hasSub = c.caption.length > 0;
-
-            NSTextField *primary = makeLabel(c.profile, primaryFont, NSFontWeightSemibold, palette.primaryText);
-            primary.frame = hasSub
-                ? NSMakeRect(tx, footerY, tw, pLineH)
-                : NSMakeRect(tx, footerY + round((footerH - pLineH) / 2.0), tw, pLineH);
-            [tile addSubview:primary];
-
-            if (hasSub) {
-                NSTextField *secondary = makeLabel(c.caption, subFont, NSFontWeightRegular, palette.secondaryText);
-                secondary.frame = NSMakeRect(tx, footerY + pLineH + 1, tw, sLineH);
-                [tile addSubview:secondary];
-            }
-
-            [self addCloseButtonToRow:tile frame:NSMakeRect(13, 13, 20, 20) overThumbnail:YES];
-
-            [_rows addSubview:tile];
+        previewBox.layer.contentsGravity = kCAGravityResizeAspectFill;
+        row.previewBox = previewBox;
+        CGFloat bigIcon = MIN(42.0, previewH * 0.45);
+        NSImageView *placeholder = [[NSImageView alloc] initWithFrame:NSMakeRect(
+            round((previewFrame.size.width - bigIcon) / 2.0),
+            round((previewFrame.size.height - bigIcon) / 2.0) + (c.isMinimized ? 8 : 0),
+            bigIcon, bigIcon)];
+        placeholder.image = c.icon;
+        placeholder.imageScaling = NSImageScaleProportionallyUpOrDown;
+        [previewBox addSubview:placeholder];
+        row.previewPlaceholder = placeholder;
+        if (c.isMinimized) {
+            NSTextField *minTag = makeLabel(BBStr(@"已最小化", @"Minimized"), 10.5, NSFontWeightMedium, palette.secondaryText);
+            minTag.alignment = NSTextAlignmentCenter;
+            minTag.frame = NSMakeRect(6, 8, previewFrame.size.width - 12, 14);
+            [previewBox addSubview:minTag];
         }
+
+        if (c.isActive) {
+            NSString *actStr = BBStr(@"当前", @"Active");
+            CGFloat pillW = [settings isChinese] ? 32.0 : 42.0;
+            NSView *pill = [[NSView alloc] initWithFrame:NSMakeRect(previewFrame.size.width - pillW - 6, previewFrame.size.height - 22, pillW, 16)];
+            pill.wantsLayer = YES;
+            pill.layer.cornerRadius = 5;
+            pill.layer.backgroundColor = palette.activeBadgeBackground.CGColor;
+            NSTextField *pillText = makeLabel(actStr, 9.5, NSFontWeightSemibold, palette.activeBadgeText);
+            pillText.alignment = NSTextAlignmentCenter;
+            pillText.frame = NSMakeRect(0, 1, pillW, 13);
+            [pill addSubview:pillText];
+            [previewBox addSubview:pill];
+        }
+
+        // Footer area (icon + title + subtitle)
+        CGFloat footerY = 7 + previewH + 7;
+        CGFloat footerH = gridCardH - footerY - 6;
+        CGFloat smallIcon = MIN(26.0, MAX(18.0, round(primaryFont * 1.45)));
+        NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(8, footerY + round((footerH - smallIcon) / 2.0), smallIcon, smallIcon)];
+        iconView.image = c.icon;
+        iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
+        [row addSubview:iconView];
+
+        CGFloat tx = 8 + smallIcon + 7;
+        CGFloat tw = actualCardW - tx - 8;
+        CGFloat pLineH = ceil(primaryFont * 1.32);
+        CGFloat sLineH = ceil(subFont * 1.32);
+        BOOL hasSub = c.caption.length > 0;
+
+        NSTextField *primary = makeLabel(c.profile, primaryFont, NSFontWeightSemibold, palette.primaryText);
+        primary.frame = hasSub
+            ? NSMakeRect(tx, footerY, tw, pLineH)
+            : NSMakeRect(tx, footerY + round((footerH - pLineH) / 2.0), tw, pLineH);
+        [row addSubview:primary];
+
+        if (hasSub) {
+            NSTextField *secondary = makeLabel(c.caption, subFont, NSFontWeightRegular, palette.secondaryText);
+            secondary.frame = NSMakeRect(tx, footerY + pLineH + 1, tw, sLineH);
+            [row addSubview:secondary];
+        }
+
+        [self addCloseButtonToRow:row frame:NSMakeRect(13, 13, 20, 20) overThumbnail:YES];
     } else {
         // List Mode
         CGFloat iconSz = MIN(34.0, MAX(22.0, round(24.0 + (primaryFont - 13.0) * 0.9)));
         CGFloat pLineH = ceil(primaryFont * 1.32);
         CGFloat sLineH = ceil(subFont * 1.32);
 
-        for (NSUInteger i = _mountedCardRange.location; i < NSMaxRange(_mountedCardRange); i++) {
-            BBCard *c = cards[i];
-            BBInteractiveRow *row = [[BBInteractiveRow alloc] initWithFrame:NSMakeRect(0, i * listRowH + 2, rw, listRowH - 5)];
-            row.card = c;
-            row.palette = palette;
-            row.activeStyle = c.isActive;
-            row.clickTarget = self;
-            row.clickAction = @selector(chooseCard:);
-            [row setAccessibilityElement:YES];
-            [row setAccessibilityRole:NSAccessibilityButtonRole];
-            [row setAccessibilityLabel:c.caption.length ? [NSString stringWithFormat:@"%@ · %@", c.profile, c.caption] : c.profile];
+        NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(10, round((row.bounds.size.height - iconSz) / 2.0), iconSz, iconSz)];
+        iconView.image = c.icon;
+        iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
+        [row addSubview:iconView];
 
-            NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(10, round((row.bounds.size.height - iconSz) / 2.0), iconSz, iconSz)];
-            iconView.image = c.icon;
-            iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
-            [row addSubview:iconView];
+        CGFloat textX = 10 + iconSz + 9;
+        CGFloat pillW = [settings isChinese] ? 34.0 : 44.0;
+        CGFloat rightReserve = c.isActive ? (pillW + 8.0) : 26.0;
+        CGFloat textW = row.bounds.size.width - textX - 10 - rightReserve;
+        BOOL hasSub = c.caption.length > 0;
+        CGFloat blockH = hasSub ? (pLineH + sLineH + 1) : pLineH;
+        CGFloat startY = round((row.bounds.size.height - blockH) / 2.0);
 
-            CGFloat textX = 10 + iconSz + 9;
-            CGFloat pillW = [settings isChinese] ? 34.0 : 44.0;
-            CGFloat rightReserve = c.isActive ? (pillW + 8.0) : 26.0;
-            CGFloat textW = row.bounds.size.width - textX - 10 - rightReserve;
-            BOOL hasSub = c.caption.length > 0;
-            CGFloat blockH = hasSub ? (pLineH + sLineH + 1) : pLineH;
-            CGFloat startY = round((row.bounds.size.height - blockH) / 2.0);
+        NSTextField *primary = makeLabel(c.profile, primaryFont, NSFontWeightSemibold, palette.primaryText);
+        primary.frame = NSMakeRect(textX, startY, textW, pLineH);
+        [row addSubview:primary];
 
-            NSTextField *primary = makeLabel(c.profile, primaryFont, NSFontWeightSemibold, palette.primaryText);
-            primary.frame = NSMakeRect(textX, startY, textW, pLineH);
-            [row addSubview:primary];
+        if (hasSub) {
+            NSTextField *secondary = makeLabel(c.caption, subFont, NSFontWeightRegular, palette.secondaryText);
+            secondary.frame = NSMakeRect(textX, startY + pLineH + 1, textW, sLineH);
+            [row addSubview:secondary];
+        }
 
-            if (hasSub) {
-                NSTextField *secondary = makeLabel(c.caption, subFont, NSFontWeightRegular, palette.secondaryText);
-                secondary.frame = NSMakeRect(textX, startY + pLineH + 1, textW, sLineH);
-                [row addSubview:secondary];
+        if (c.isActive) {
+            CGFloat pillH = 18;
+            NSView *pill = [[NSView alloc] initWithFrame:NSMakeRect(row.bounds.size.width - pillW - 10,
+                                                                    round((row.bounds.size.height - pillH) / 2.0),
+                                                                    pillW, pillH)];
+            pill.wantsLayer = YES;
+            pill.layer.cornerRadius = 5;
+            pill.layer.backgroundColor = palette.activeBadgeBackground.CGColor;
+            NSTextField *badge = makeLabel(BBStr(@"当前", @"Active"), 10.0, NSFontWeightSemibold, palette.activeBadgeText);
+            badge.alignment = NSTextAlignmentCenter;
+            badge.frame = NSMakeRect(0, 2, pillW, 14);
+            [pill addSubview:badge];
+            [row addSubview:pill];
+            if (c.window) row.hoverFadeOutView = pill;
+        }
+
+        NSRect closeFrame = NSMakeRect(row.bounds.size.width - 30, round((row.bounds.size.height - 20) / 2), 20, 20);
+        [self addCloseButtonToRow:row frame:closeFrame overThumbnail:NO];
+    }
+    return row;
+}
+
+#pragma mark - Drag-to-Reorder Cards
+
+- (void)cancelActiveDrag {
+    if (!_draggingRow) return;
+    [_draggingRow cancelDragVisuals];
+    _draggingRow = nil;
+    _dragOrderedRows = nil;
+    _dragInitialCards = nil;
+}
+
+- (BOOL)rowCanBeginDrag:(BBInteractiveRow *)row {
+    if (_draggingRow || _managing || _expanding || _collapsing || _animatingRemoval || _selecting) return NO;
+    return row.card != nil && _cards.count > 1;
+}
+
+- (void)rowDidBeginDrag:(BBInteractiveRow *)row event:(NSEvent *)event {
+    (void)event;
+    if (_draggingRow || !row.card || _cards.count < 2) return;
+
+    // Ensure every card slot is mounted so dragging across long scrollable lists never hits an empty gap.
+    NSMutableDictionary<NSNumber *, BBInteractiveRow *> *byIndex = [NSMutableDictionary dictionaryWithCapacity:_cards.count];
+    for (NSView *v in _rows.subviews) {
+        if ([v isKindOfClass:[BBInteractiveRow class]]) {
+            BBInteractiveRow *r = (BBInteractiveRow *)v;
+            if (r.card) byIndex[@(r.cardIndex)] = r;
+        }
+    }
+    NSMutableArray<BBInteractiveRow *> *ordered = [NSMutableArray arrayWithCapacity:_cards.count];
+    for (NSUInteger i = 0; i < _cards.count; i++) {
+        BBInteractiveRow *r = byIndex[@(i)];
+        if (!r) {
+            r = [self makeCardRowAtIndex:i];
+            if (r) [_rows addSubview:r];
+        }
+        if (r) [ordered addObject:r];
+    }
+    _mountedCardRange = NSMakeRange(0, _cards.count);
+    if (_cardDisplayMode == BBDisplayModeGrid) [self syncGridImages];
+
+    NSUInteger startIdx = [ordered indexOfObjectIdenticalTo:row];
+    if (startIdx == NSNotFound) return;
+
+    for (BBInteractiveRow *r in ordered) {
+        if (r != row) [r setHoveredState:NO animated:NO];
+    }
+
+    _draggingRow = row;
+    _dragOrderedRows = ordered;
+    _dragSourceIndex = startIdx;
+    _dragCurrentIndex = startIdx;
+    _dragInitialCards = _cards.copy;
+
+    NSPoint winPt = [_panel convertPointFromScreen:NSEvent.mouseLocation];
+    NSPoint rowsPt = [_rows convertPoint:winPt fromView:nil];
+    _dragGrabOffset = NSMakePoint(rowsPt.x - row.frame.origin.x, rowsPt.y - row.frame.origin.y);
+
+    // Raise the dragged row above all sibling cards without detaching its mouse-tracking responder.
+    [_rows addSubview:row positioned:NSWindowAbove relativeTo:nil];
+    row.alphaValue = 0.96;
+}
+
+- (NSUInteger)snappedDragTargetIndexForRawIndex:(NSUInteger)rawIdx {
+    if (!_dragOrderedRows.count || !_draggingRow.card) return rawIdx;
+    if (rawIdx >= _dragOrderedRows.count) rawIdx = _dragOrderedRows.count - 1;
+    BBCard *srcCard = _draggingRow.card;
+    BBCard *dstCard = _dragOrderedRows[rawIdx].card;
+    if (!dstCard || srcCard.isChrome || !dstCard.isChrome) return rawIdx;
+
+    // Non-Chrome apps cannot split Chrome's contiguous window block; snap to the block's leading/trailing edge.
+    NSUInteger blockStart = rawIdx;
+    while (blockStart > 0) {
+        BBInteractiveRow *prev = _dragOrderedRows[blockStart - 1];
+        if (prev == _draggingRow || prev.card.isChrome) {
+            if (prev.card.isChrome) blockStart--;
+            else break;
+        } else {
+            break;
+        }
+    }
+    NSUInteger blockEnd = rawIdx;
+    while (blockEnd + 1 < _dragOrderedRows.count) {
+        BBInteractiveRow *next = _dragOrderedRows[blockEnd + 1];
+        if (next == _draggingRow || next.card.isChrome) {
+            if (next.card.isChrome) blockEnd++;
+            else break;
+        } else {
+            break;
+        }
+    }
+    if (blockStart == blockEnd) return rawIdx;
+    return (rawIdx < _dragCurrentIndex) ? blockStart : blockEnd;
+}
+
+- (void)updateDragPositionForCurrentMouse {
+    if (!_draggingRow || !_dragOrderedRows.count) return;
+    NSPoint winPt = [_panel convertPointFromScreen:NSEvent.mouseLocation];
+    NSPoint rowsPt = [_rows convertPoint:winPt fromView:nil];
+
+    NSRect frame = _draggingRow.frame;
+    CGFloat maxY = MAX(0.0, _rows.bounds.size.height - frame.size.height);
+    if (_cardColumns > 1) {
+        CGFloat maxX = MAX(0.0, _rows.bounds.size.width - frame.size.width);
+        frame.origin.x = MIN(MAX(rowsPt.x - _dragGrabOffset.x, -6.0), maxX + 6.0);
+    } else {
+        frame.origin.x = 0.0;
+    }
+    frame.origin.y = MIN(MAX(rowsPt.y - _dragGrabOffset.y, 0.0), maxY);
+    _draggingRow.frame = frame;
+
+    NSUInteger cols = MAX(1, _cardColumns);
+    NSInteger r = (NSInteger)floor(NSMidY(frame) / MAX(1.0, _cardStride));
+    NSInteger c = (cols > 1) ? (NSInteger)floor(NSMidX(frame) / MAX(1.0, _cardSlotW + _cardGapX)) : 0;
+    NSInteger maxRow = (NSInteger)((_dragOrderedRows.count + cols - 1) / cols) - 1;
+    r = MIN(MAX(r, 0), MAX(0, maxRow));
+    c = MIN(MAX(c, 0), (NSInteger)cols - 1);
+    NSUInteger rawIdx = MIN((NSUInteger)(r * (NSInteger)cols + c), _dragOrderedRows.count - 1);
+    NSUInteger targetIdx = [self snappedDragTargetIndexForRawIndex:rawIdx];
+
+    if (targetIdx != _dragCurrentIndex && _dragCurrentIndex < _dragOrderedRows.count) {
+        BBInteractiveRow *moving = _dragOrderedRows[_dragCurrentIndex];
+        [_dragOrderedRows removeObjectAtIndex:_dragCurrentIndex];
+        [_dragOrderedRows insertObject:moving atIndex:targetIdx];
+        _dragCurrentIndex = targetIdx;
+
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = 0.14;
+            ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+            for (NSUInteger i = 0; i < self->_dragOrderedRows.count; i++) {
+                BBInteractiveRow *other = self->_dragOrderedRows[i];
+                other.cardIndex = i;
+                if (other == self->_draggingRow) continue;
+                other.animator.frame = [self frameForCardSlotAtIndex:i];
             }
+        } completionHandler:nil];
+    }
+}
 
-            if (c.isActive) {
-                CGFloat pillH = 18;
-                NSView *pill = [[NSView alloc] initWithFrame:NSMakeRect(row.bounds.size.width - pillW - 10,
-                                                                        round((row.bounds.size.height - pillH) / 2.0),
-                                                                        pillW, pillH)];
-                pill.wantsLayer = YES;
-                pill.layer.cornerRadius = 5;
-                pill.layer.backgroundColor = palette.activeBadgeBackground.CGColor;
-                NSTextField *badge = makeLabel(BBStr(@"当前", @"Active"), 10.0, NSFontWeightSemibold, palette.activeBadgeText);
-                badge.alignment = NSTextAlignmentCenter;
-                badge.frame = NSMakeRect(0, 2, pillW, 14);
-                [pill addSubview:badge];
-                [row addSubview:pill];
-                if (c.window) row.hoverFadeOutView = pill;
+- (void)stepDragAutoScroll {
+    if (!_draggingRow) return;
+    NSRect clipBounds = _scroll.contentView.bounds;
+    CGFloat maxScrollY = MAX(0.0, _rows.frame.size.height - clipBounds.size.height);
+    if (maxScrollY <= 0.5) return;
+
+    NSPoint winPt = [_panel convertPointFromScreen:NSEvent.mouseLocation];
+    NSPoint clipPt = [_scroll.contentView convertPoint:winPt fromView:nil];
+    // clipBounds is flipped in FlippedRows coordinates: top edge is minY, bottom edge is maxY.
+    CGFloat relY = clipPt.y - clipBounds.origin.y;
+    CGFloat edgeBand = 30.0;
+    CGFloat delta = 0.0;
+    if (relY < edgeBand) {
+        CGFloat intensity = MIN(1.0, (edgeBand - relY) / edgeBand);
+        delta = -(6.0 + 12.0 * intensity);
+    } else if (relY > clipBounds.size.height - edgeBand) {
+        CGFloat intensity = MIN(1.0, (relY - (clipBounds.size.height - edgeBand)) / edgeBand);
+        delta = (6.0 + 12.0 * intensity);
+    }
+    if (fabs(delta) < 0.5) return;
+
+    CGFloat nextY = MIN(MAX(clipBounds.origin.y + delta, 0.0), maxScrollY);
+    if (fabs(nextY - clipBounds.origin.y) < 0.5) return;
+    [_scroll.contentView scrollToPoint:NSMakePoint(0, nextY)];
+    [_scroll reflectScrolledClipView:_scroll.contentView];
+    if (_cardDisplayMode == BBDisplayModeGrid) [self syncGridImages];
+    [self updateDragPositionForCurrentMouse];
+}
+
+- (void)rowDidContinueDrag:(BBInteractiveRow *)row event:(NSEvent *)event {
+    (void)event;
+    if (row != _draggingRow) return;
+    _outside = 0;
+    [self updateDragPositionForCurrentMouse];
+}
+
+- (NSArray<BBCard *> *)cardsSortedByCurrentAppOrder:(NSArray<BBCard *> *)sourceCards
+                                 chromeWindowOrder:(NSArray<BBCard *> *)chromeCards {
+    NSArray<BBAppEntry *> *entries = [BBAppStore.sharedStore entries];
+    NSMutableArray<BBCard *> *result = [NSMutableArray arrayWithCapacity:sourceCards.count];
+    NSMutableSet<NSString *> *emitted = [NSMutableSet set];
+    for (BBAppEntry *entry in entries) {
+        if (entry.isChrome) {
+            [result addObjectsFromArray:chromeCards];
+            [emitted addObject:entry.identifier];
+        } else {
+            for (BBCard *c in sourceCards) {
+                if ([c.entryIdentifier isEqualToString:entry.identifier]) {
+                    [result addObject:c];
+                    [emitted addObject:entry.identifier];
+                    break;
+                }
             }
+        }
+    }
+    for (BBCard *c in sourceCards) {
+        if (![emitted containsObject:c.entryIdentifier] && ![result containsObject:c]) {
+            [result addObject:c];
+        }
+    }
+    return result;
+}
 
-            NSRect closeFrame = NSMakeRect(row.bounds.size.width - 30, round((row.bounds.size.height - 20) / 2), 20, 20);
-            [self addCloseButtonToRow:row frame:closeFrame overThumbnail:NO];
+- (void)rowDidEndDrag:(BBInteractiveRow *)row cancelled:(BOOL)cancelled {
+    if (row != _draggingRow) return;
+    NSUInteger fromIdx = _dragSourceIndex;
+    NSUInteger toIdx = _dragCurrentIndex;
+    NSArray<BBInteractiveRow *> *ordered = _dragOrderedRows;
+    NSArray<BBCard *> *initialCards = _dragInitialCards;
 
-            [_rows addSubview:row];
+    _draggingRow = nil;
+    _dragOrderedRows = nil;
+    _dragInitialCards = nil;
+    row.alphaValue = 1.0;
+
+    NSArray<BBCard *> *finalCards = _cards;
+    BOOL changed = NO;
+
+    if (!cancelled && fromIdx != toIdx && fromIdx < initialCards.count && toIdx < ordered.count) {
+        BBCard *srcCard = row.card;
+        BOOL movedDown = (toIdx > fromIdx);
+        BBCard *neighbor = movedDown ? ordered[toIdx - 1].card : ordered[toIdx + 1].card;
+
+        if (srcCard && neighbor) {
+            if (srcCard.isChrome && neighbor.isChrome && srcCard.window && neighbor.window) {
+                changed = BBReorderChromeWindow(srcCard.window, neighbor.window, movedDown);
+                if (changed) {
+                    NSMutableArray<BBCard *> *reordered = [NSMutableArray arrayWithCapacity:ordered.count];
+                    for (BBInteractiveRow *r in ordered) {
+                        if (r.card) [reordered addObject:r.card];
+                    }
+                    finalCards = reordered;
+                }
+            } else if (![srcCard.entryIdentifier isEqualToString:neighbor.entryIdentifier]) {
+                changed = [BBAppStore.sharedStore moveIdentifier:srcCard.entryIdentifier
+                                            relativeToIdentifier:neighbor.entryIdentifier
+                                                           after:movedDown];
+                if (changed) {
+                    NSMutableArray<BBCard *> *chromeCards = [NSMutableArray array];
+                    for (BBCard *c in initialCards) {
+                        if (c.isChrome) [chromeCards addObject:c];
+                    }
+                    finalCards = [self cardsSortedByCurrentAppOrder:initialCards chromeWindowOrder:chromeCards];
+                }
+            }
         }
     }
 
-    if (mode == BBDisplayModeGrid) [self syncGridImages];
-    [self syncHoveredRowForScreenPoint:NSEvent.mouseLocation animated:NO];
+    _cards = finalCards.copy;
+    NSUInteger settledIdx = [finalCards indexOfObjectIdenticalTo:row.card];
+    NSUInteger settleSlot = (settledIdx != NSNotFound) ? settledIdx : (changed ? toIdx : fromIdx);
+    NSRect settleFrame = [self frameForCardSlotAtIndex:MIN(settleSlot, MAX((NSUInteger)1, _cards.count) - 1)];
+    NSUInteger gen = _generation;
+    __weak App *weakSelf = self;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+        ctx.duration = 0.14;
+        ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        row.animator.frame = settleFrame;
+    } completionHandler:^{
+        App *strongSelf = weakSelf;
+        if (!strongSelf || gen != strongSelf->_generation || !strongSelf->_panel.visible || strongSelf->_managing || strongSelf->_draggingRow) {
+            return;
+        }
+        [strongSelf renderCards:strongSelf->_cards ?: @[] message:strongSelf->_empty.stringValue];
+    }];
 }
 
 - (void)renderManageView {

@@ -196,6 +196,44 @@ BOOL BBEntryMatchesRunningApplication(BBAppEntry *entry, NSRunningApplication *a
     }
 }
 
+- (BOOL)moveIdentifier:(NSString *)sourceIdentifier
+    relativeToIdentifier:(NSString *)targetIdentifier
+                 after:(BOOL)after {
+    if (!sourceIdentifier.length || !targetIdentifier.length) return NO;
+    if ([sourceIdentifier isEqualToString:targetIdentifier]) return NO;
+    @synchronized (self) {
+        NSUInteger srcIdx = NSNotFound;
+        NSUInteger dstIdx = NSNotFound;
+        for (NSUInteger i = 0; i < _entries.count; i++) {
+            NSString *ident = _entries[i].identifier;
+            if (srcIdx == NSNotFound && [ident isEqualToString:sourceIdentifier]) srcIdx = i;
+            if (dstIdx == NSNotFound && [ident isEqualToString:targetIdentifier]) dstIdx = i;
+        }
+        if (srcIdx == NSNotFound || dstIdx == NSNotFound) return NO;
+
+        BBAppEntry *moving = _entries[srcIdx];
+        [_entries removeObjectAtIndex:srcIdx];
+        // Re-locate target after removal so indices stay exact.
+        NSUInteger newDstIdx = NSNotFound;
+        for (NSUInteger i = 0; i < _entries.count; i++) {
+            if ([_entries[i].identifier isEqualToString:targetIdentifier]) {
+                newDstIdx = i;
+                break;
+            }
+        }
+        if (newDstIdx == NSNotFound) {
+            [_entries insertObject:moving atIndex:MIN(srcIdx, _entries.count)];
+            return NO;
+        }
+        NSUInteger insertIdx = after ? (newDstIdx + 1) : newDstIdx;
+        if (insertIdx > _entries.count) insertIdx = _entries.count;
+        [_entries insertObject:moving atIndex:insertIdx];
+        if (insertIdx == srcIdx) return NO;
+        [self save];
+        return YES;
+    }
+}
+
 static NSImage *iconForEntry(BBAppEntry *entry, NSRunningApplication * _Nullable running) {
     if (running.icon) return running.icon;
     NSWorkspace *ws = NSWorkspace.sharedWorkspace;

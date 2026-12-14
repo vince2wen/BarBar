@@ -20,6 +20,7 @@ When juggling multiple Chrome profiles (Work, Personal, Research) alongside IDEs
 - **Hover top-center** to unfold a non-activating notch switcher without stealing keyboard focus — with customizable trigger depth/width and an optional expand/collapse animation toggle.
 - **Add Chrome once** — every open Chrome window automatically displays its **Profile name** and page title.
 - **Click once** to raise that exact window on its original display (or restore it if minimized).
+- **Drag to reorder**: press and drag any card in List or Horizontal Cards mode to reorder apps (persisted across restarts) or Chrome windows, with smooth slot shifting and edge auto-scroll.
 - **Keep a running app within reach**: close the last window of an app you've added, and its card stays. Click it to ask the app to reopen a window, just like clicking its Dock icon. Quitting hides the card without removing the app from your selection. Chrome also falls back to one app card when its last window closes.
 - **Dual views**: switch between a compact **List** and **Horizontal Cards** with live `ScreenCaptureKit` window previews.
 - **Three native themes**: *Native Glass* (default, Light & Dark), *Notch Ink (Pure Black)* matching the physical MacBook notch across Light & Dark desktops, and *Warm Paper & Zinc* (Light & Dark).

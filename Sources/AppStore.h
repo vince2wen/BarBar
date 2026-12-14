@@ -36,6 +36,9 @@ BOOL BBEntryMatchesRunningApplication(BBAppEntry *entry, NSRunningApplication *a
 - (void)addEntry:(BBAppEntry *)entry;
 - (void)removeIdentifier:(NSString *)identifier;
 - (BOOL)toggleEntry:(BBAppEntry *)entry; // returns YES if now added, NO if removed
+- (BOOL)moveIdentifier:(NSString *)sourceIdentifier
+    relativeToIdentifier:(NSString *)targetIdentifier
+                 after:(BOOL)after;
 
 - (NSArray<BBManageItem *> *)manageItems;
 @end

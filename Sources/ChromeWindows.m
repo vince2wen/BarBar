@@ -173,6 +173,31 @@ static void pruneChromeCaches(NSArray *liveWindows) {
     }
 }
 
+BOOL BBReorderChromeWindow(id sourceWindow, id targetWindow, BOOL after) {
+    if (!sourceWindow || !targetWindow) return NO;
+    if (sourceWindow == targetWindow || [sourceWindow isEqual:targetWindow]) return NO;
+    @synchronized (stateLock()) {
+        NSMutableArray *order = chromeWindowOrder();
+        BOOL addedTarget = ![order containsObject:targetWindow];
+        if (addedTarget) [order addObject:targetWindow];
+        BOOL addedSource = ![order containsObject:sourceWindow];
+        if (addedSource) [order addObject:sourceWindow];
+        NSUInteger srcIdx = [order indexOfObject:sourceWindow];
+        if (srcIdx == NSNotFound) return NO;
+        id moving = order[srcIdx];
+        [order removeObjectAtIndex:srcIdx];
+        NSUInteger dstIdx = [order indexOfObject:targetWindow];
+        if (dstIdx == NSNotFound) {
+            [order insertObject:moving atIndex:MIN(srcIdx, order.count)];
+            return NO;
+        }
+        NSUInteger insertIdx = after ? (dstIdx + 1) : dstIdx;
+        if (insertIdx > order.count) insertIdx = order.count;
+        [order insertObject:moving atIndex:insertIdx];
+        return (insertIdx != srcIdx) || addedSource || addedTarget;
+    }
+}
+
 static id windowAttribute(id w, CFStringRef name, BOOL *readFailed) {
     AXError err;
     id value = attrWithError(w, name, &err);

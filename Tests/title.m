@@ -102,7 +102,30 @@ static void testAppStorePersistence(void) {
     assert([store2.entries[1].displayName isEqualToString:@"Orca Dev"]);
     assert([store2.entries[2].identifier isEqualToString:@"url:/tmp/GoodStash.app"]);
 
-    assert(![store2 toggleEntry:store2.entries[0]]);
+    // Drag-to-reorder persistence: move GoodStash before Chrome -> [GoodStash, Chrome, Orca]
+    assert([store2 moveIdentifier:@"url:/tmp/GoodStash.app" relativeToIdentifier:@"bid:com.google.Chrome" after:NO]);
+    assert(![store2 moveIdentifier:@"url:/tmp/GoodStash.app" relativeToIdentifier:@"url:/tmp/GoodStash.app" after:NO]);
+    assert(![store2 moveIdentifier:@"bid:missing" relativeToIdentifier:@"bid:com.google.Chrome" after:YES]);
+    BBAppStore *storeReordered = [[BBAppStore alloc] initWithUserDefaults:defaults];
+    assert([storeReordered.entries[0].identifier isEqualToString:@"url:/tmp/GoodStash.app"]);
+    assert([storeReordered.entries[1].identifier isEqualToString:@"bid:com.google.Chrome"]);
+    assert([storeReordered.entries[2].identifier isEqualToString:@"bid:com.stablyai.orca"]);
+
+    // Move GoodStash after Orca -> [Chrome, Orca, GoodStash]
+    assert([storeReordered moveIdentifier:@"url:/tmp/GoodStash.app" relativeToIdentifier:@"bid:com.stablyai.orca" after:YES]);
+    assert(![storeReordered moveIdentifier:@"url:/tmp/GoodStash.app" relativeToIdentifier:@"bid:com.stablyai.orca" after:YES]);
+    assert([storeReordered.entries[0].identifier isEqualToString:@"bid:com.google.Chrome"]);
+    assert([storeReordered.entries[1].identifier isEqualToString:@"bid:com.stablyai.orca"]);
+    assert([storeReordered.entries[2].identifier isEqualToString:@"url:/tmp/GoodStash.app"]);
+
+    // Chrome window reordering helper
+    NSString *w1 = @"win-1", *w2 = @"win-2", *w3 = @"win-3";
+    assert(BBReorderChromeWindow(w3, w1, NO));
+    assert(BBReorderChromeWindow(w1, w2, YES));
+    assert(!BBReorderChromeWindow(w1, w1, NO));
+    assert(!BBReorderChromeWindow(nil, w2, NO));
+
+    assert(![store2 toggleEntry:store2.entries[1]]);
     [store2 removeIdentifier:@"bid:com.stablyai.orca"];
     [store2 removeIdentifier:@"url:/tmp/GoodStash.app"];
     assert(store2.entries.count == 0);
