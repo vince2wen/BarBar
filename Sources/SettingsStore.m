@@ -81,6 +81,9 @@ static NSColor *rgbaColor(uint32_t hex, CGFloat alpha) {
         p.activeCardBorder      = rgbaColor(0x389BFF, 0.68);
         p.activeBadgeBackground = rgbaColor(0x0A84FF, 1.0);
         p.activeBadgeText       = rgbaColor(0xFFFFFF, 1.0);
+        p.pinBackground         = rgbaColor(0x0A84FF, 0.24);
+        p.pinBorder             = rgbaColor(0x389BFF, 0.68);
+        p.pinTint               = rgbaColor(0x60A5FA, 1.0);
         p.previewBackdrop       = rgbaColor(0x0A0A0C, 1.0);
         p.checkSelectedColor    = rgbaColor(0x389BFF, 1.0);
         p.checkUnselectedColor  = rgbaColor(0x8E8E93, 0.72);
@@ -112,6 +115,9 @@ static NSColor *rgbaColor(uint32_t hex, CGFloat alpha) {
             p.activeCardBorder      = rgbaColor(0xF59E0B, 0.54);
             p.activeBadgeBackground = rgbaColor(0xF59E0B, 1.0);
             p.activeBadgeText       = rgbaColor(0x18181B, 1.0);
+            p.pinBackground         = rgbaColor(0xF59E0B, 0.22);
+            p.pinBorder             = rgbaColor(0xF59E0B, 0.58);
+            p.pinTint               = rgbaColor(0xFBBF24, 1.0);
             p.previewBackdrop       = rgbaColor(0x09090B, 0.62);
             p.checkSelectedColor    = rgbaColor(0xF59E0B, 1.0);
             p.checkUnselectedColor  = rgbaColor(0xA1A1AA, 0.72);
@@ -139,6 +145,9 @@ static NSColor *rgbaColor(uint32_t hex, CGFloat alpha) {
             p.activeCardBorder      = rgbaColor(0xD97706, 0.48);
             p.activeBadgeBackground = rgbaColor(0xD97706, 1.0);
             p.activeBadgeText       = rgbaColor(0xFFFFFF, 1.0);
+            p.pinBackground         = rgbaColor(0xD97706, 0.14);
+            p.pinBorder             = rgbaColor(0xD97706, 0.52);
+            p.pinTint               = rgbaColor(0xD97706, 1.0);
             p.previewBackdrop       = rgbaColor(0xE2DCD4, 0.68);
             p.checkSelectedColor    = rgbaColor(0xD97706, 1.0);
             p.checkUnselectedColor  = rgbaColor(0x75706B, 0.65);
@@ -170,6 +179,9 @@ static NSColor *rgbaColor(uint32_t hex, CGFloat alpha) {
         p.activeCardBorder      = rgbaColor(0x409CFF, 0.56);
         p.activeBadgeBackground = rgbaColor(0x0A84FF, 1.0);
         p.activeBadgeText       = rgbaColor(0xFFFFFF, 1.0);
+        p.pinBackground         = rgbaColor(0x0A84FF, 0.22);
+        p.pinBorder             = rgbaColor(0x409CFF, 0.62);
+        p.pinTint               = rgbaColor(0x60A5FA, 1.0);
         p.previewBackdrop       = rgbaColor(0x000000, 0.36);
         p.checkSelectedColor    = rgbaColor(0x409CFF, 1.0);
         p.checkUnselectedColor  = rgbaColor(0xA1A1A6, 0.72);
@@ -196,6 +208,9 @@ static NSColor *rgbaColor(uint32_t hex, CGFloat alpha) {
         p.activeCardBorder      = rgbaColor(0x007AFF, 0.45);
         p.activeBadgeBackground = rgbaColor(0x007AFF, 1.0);
         p.activeBadgeText       = rgbaColor(0xFFFFFF, 1.0);
+        p.pinBackground         = rgbaColor(0x007AFF, 0.14);
+        p.pinBorder             = rgbaColor(0x007AFF, 0.50);
+        p.pinTint               = rgbaColor(0x007AFF, 1.0);
         p.previewBackdrop       = rgbaColor(0x000000, 0.06);
         p.checkSelectedColor    = rgbaColor(0x007AFF, 1.0);
         p.checkUnselectedColor  = rgbaColor(0x6E6E73, 0.62);

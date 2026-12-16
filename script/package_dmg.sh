@@ -32,6 +32,8 @@ COMMON_FLAGS=(
   -ISources
   -framework AppKit
   -framework ApplicationServices
+  -framework CoreMedia
+  -framework CoreVideo
   -framework ScreenCaptureKit
   -framework QuartzCore
 )
@@ -46,6 +48,7 @@ SRC_CORE=(
 SRC_APP=(
   "${SRC_CORE[@]}"
   Sources/WindowPreview.m
+  Sources/PinnedWindow.m
   Sources/PermissionGuide.m
   Sources/main.m
 )

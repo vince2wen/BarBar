@@ -13,8 +13,8 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$app/Contents/MacOS"
-/usr/bin/clang -fobjc-arc -Wall -Wextra -ISources -framework AppKit -framework ApplicationServices -framework QuartzCore -framework ScreenCaptureKit \
-  Tests/windowless.m Tests/windowless-panel.m Sources/{AppStore,SettingsStore,ChromeWindows,NotchReveal,PermissionGuide,WindowPreview}.m -o "$tmp/check"
+/usr/bin/clang -fobjc-arc -Wall -Wextra -ISources -framework AppKit -framework ApplicationServices -framework CoreMedia -framework CoreVideo -framework QuartzCore -framework ScreenCaptureKit \
+  Tests/windowless.m Tests/windowless-panel.m Sources/{AppStore,SettingsStore,ChromeWindows,NotchReveal,PermissionGuide,PinnedWindow,WindowPreview}.m -o "$tmp/check"
 "$tmp/check" --preflight
 cp "$tmp/check" "$app/Contents/MacOS/WindowFixture"
 cat > "$app/Contents/Info.plist" <<PLIST

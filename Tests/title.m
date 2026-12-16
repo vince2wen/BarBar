@@ -218,6 +218,7 @@ static void testSettingsStore(void) {
         }
         assert(pl.panelTint && pd.panelTint && pl.cardBackground && pd.cardBackground);
         assert(pl.cardHoverBackground && pd.cardHoverBackground && pl.cardHoverBorder && pd.cardHoverBorder);
+        assert(pl.pinBackground && pd.pinBackground && pl.pinBorder && pd.pinBorder && pl.pinTint && pd.pinTint);
     }
 
     // Dimension text parser

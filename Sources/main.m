@@ -2,6 +2,7 @@
 #import "ChromeWindows.h"
 #import "NotchReveal.h"
 #import "PermissionGuide.h"
+#import "PinnedWindow.h"
 #import "SettingsStore.h"
 #import "WindowPreview.h"
 #import <QuartzCore/QuartzCore.h>
@@ -150,6 +151,137 @@
 
 @end
 
+@interface BBPinButton : NSView
+@property(nonatomic, weak) id target;
+@property(nonatomic, assign) SEL action;
+@property(nonatomic, strong) BBThemePalette *palette;
+@property(nonatomic, assign) BOOL overThumbnail;
+@property(nonatomic, assign) BOOL pinned;
+- (void)setHoveredState:(BOOL)hovered;
+@end
+
+@implementation BBPinButton {
+    NSImageView *_iconView;
+    NSTrackingArea *_tracking;
+    BOOL _hovered;
+    BOOL _pressed;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.wantsLayer = YES;
+    self.layer.cornerRadius = frame.size.height / 2.0;
+    self.layer.masksToBounds = YES;
+
+    _iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(round((frame.size.width - 11.0) / 2.0),
+                                                              round((frame.size.height - 11.0) / 2.0),
+                                                              11.0, 11.0)];
+    _iconView.imageScaling = NSImageScaleProportionallyDown;
+    [self addSubview:_iconView];
+    [self updateAppearance];
+    return self;
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { (void)event; return YES; }
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_tracking) [self removeTrackingArea:_tracking];
+    _tracking = [[NSTrackingArea alloc] initWithRect:self.bounds
+                                             options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                               owner:self
+                                            userInfo:nil];
+    [self addTrackingArea:_tracking];
+}
+
+- (void)updateAppearance {
+    BBThemePalette *p = _palette ?: [BBSettingsStore.sharedStore resolvedPalette];
+    NSString *sym = _pinned ? @"pin.fill" : @"pin";
+    NSImage *img = [NSImage imageWithSystemSymbolName:sym accessibilityDescription:@"Pin"];
+    NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:9.0 weight:NSFontWeightSemibold];
+    _iconView.image = [img imageWithSymbolConfiguration:cfg];
+
+    if (_pinned) {
+        if (_overThumbnail) {
+            self.layer.backgroundColor = p.activeBadgeBackground.CGColor;
+            self.layer.borderWidth = 0.75;
+            self.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.30].CGColor;
+            _iconView.contentTintColor = p.activeBadgeText;
+        } else {
+            self.layer.backgroundColor = p.pinBackground.CGColor;
+            self.layer.borderWidth = 0.85;
+            self.layer.borderColor = p.pinBorder.CGColor;
+            _iconView.contentTintColor = p.pinTint;
+        }
+    } else if (_pressed || _hovered) {
+        if (_overThumbnail) {
+            self.layer.backgroundColor = [NSColor colorWithSRGBRed:0.12 green:0.12 blue:0.16 alpha:0.86].CGColor;
+            self.layer.borderWidth = 0.85;
+            self.layer.borderColor = p.pinBorder.CGColor;
+            _iconView.contentTintColor = p.pinTint;
+        } else {
+            self.layer.backgroundColor = p.pinBackground.CGColor;
+            self.layer.borderWidth = 0.85;
+            self.layer.borderColor = p.pinBorder.CGColor;
+            _iconView.contentTintColor = p.pinTint;
+        }
+    } else if (_overThumbnail) {
+        self.layer.backgroundColor = [NSColor colorWithSRGBRed:0.08 green:0.08 blue:0.10 alpha:0.68].CGColor;
+        self.layer.borderWidth = 0.75;
+        self.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.24].CGColor;
+        _iconView.contentTintColor = [NSColor colorWithWhite:1.0 alpha:0.92];
+    } else {
+        self.layer.backgroundColor = p.pillBackground.CGColor;
+        self.layer.borderWidth = 0.5;
+        self.layer.borderColor = p.cardBorder.CGColor;
+        _iconView.contentTintColor = p.secondaryText;
+    }
+}
+
+- (void)setPalette:(BBThemePalette *)palette {
+    _palette = palette;
+    [self updateAppearance];
+}
+
+- (void)setOverThumbnail:(BOOL)overThumbnail {
+    _overThumbnail = overThumbnail;
+    [self updateAppearance];
+}
+
+- (void)setPinned:(BOOL)pinned {
+    if (_pinned == pinned) return;
+    _pinned = pinned;
+    [self updateAppearance];
+}
+
+- (void)setHoveredState:(BOOL)hovered {
+    if (_hovered == hovered) return;
+    _hovered = hovered;
+    if (!hovered) _pressed = NO;
+    [self updateAppearance];
+}
+
+- (void)mouseEntered:(NSEvent *)event { (void)event; [self setHoveredState:YES]; }
+- (void)mouseExited:(NSEvent *)event { (void)event; [self setHoveredState:NO]; }
+- (void)mouseDown:(NSEvent *)event { (void)event; _pressed = YES; [self updateAppearance]; }
+
+- (void)mouseUp:(NSEvent *)event {
+    BOOL wasPressed = _pressed;
+    _pressed = NO;
+    [self updateAppearance];
+    if (!wasPressed) return;
+    NSPoint loc = [self convertPoint:event.locationInWindow fromView:nil];
+    if (NSPointInRect(loc, self.bounds) && _target && _action) {
+        #pragma clang diagnostic push
+        #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        [_target performSelector:_action withObject:self.superview];
+        #pragma clang diagnostic pop
+    }
+}
+
+@end
+
 @class BBInteractiveRow;
 
 @protocol BBRowDragDelegate <NSObject>
@@ -171,6 +303,9 @@
 @property(nonatomic, assign) SEL clickAction;
 @property(nonatomic, weak) id<BBRowDragDelegate> dragDelegate;
 @property(nonatomic, weak) BBCloseButton *closeButton;
+@property(nonatomic, weak) BBPinButton *pinButton;
+@property(nonatomic, assign) NSRect pinIdleFrame;
+@property(nonatomic, assign) NSRect pinHoverFrame;
 @property(nonatomic, weak) NSView *hoverFadeOutView;
 @property(nonatomic, weak) NSView *previewBox;
 @property(nonatomic, weak) NSImageView *previewPlaceholder;
@@ -203,6 +338,12 @@
         NSPoint closeLocal = [_closeButton convertPoint:local fromView:self];
         if (NSPointInRect(closeLocal, _closeButton.bounds)) {
             return _closeButton;
+        }
+    }
+    if (_pinButton && _pinButton.alphaValue > 0.05) {
+        NSPoint pinLocal = [_pinButton convertPoint:local fromView:self];
+        if (NSPointInRect(pinLocal, _pinButton.bounds)) {
+            return _pinButton;
         }
     }
     return self;
@@ -267,30 +408,42 @@
     if (!hovered) {
         _pressed = NO;
         if (_closeButton) [_closeButton setHoveredState:NO];
+        if (_pinButton) [_pinButton setHoveredState:NO];
     }
     [self updateAppearance];
     [self updateHoverControlsAnimated:animated];
 }
 
 - (void)updateHoverControlsAnimated:(BOOL)animated {
-    if (!_closeButton && !_hoverFadeOutView) return;
+    if (!_closeButton && !_pinButton && !_hoverFadeOutView) return;
     CGFloat closeAlpha = _hovered ? 1.0 : 0.0;
     CGFloat badgeAlpha = _hovered ? 0.0 : 1.0;
+    CGFloat pinAlpha = (_hovered || _pinButton.pinned) ? 1.0 : 0.0;
+    NSRect pinTarget = (_hovered && !NSIsEmptyRect(_pinHoverFrame)) ? _pinHoverFrame : _pinIdleFrame;
     if (animated) {
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
             ctx.duration = 0.11;
             if (self->_closeButton) self->_closeButton.animator.alphaValue = closeAlpha;
             if (self->_hoverFadeOutView) self->_hoverFadeOutView.animator.alphaValue = badgeAlpha;
+            if (self->_pinButton) {
+                self->_pinButton.animator.alphaValue = pinAlpha;
+                if (!NSIsEmptyRect(pinTarget)) self->_pinButton.animator.frame = pinTarget;
+            }
         } completionHandler:nil];
     } else {
         if (_closeButton) _closeButton.alphaValue = closeAlpha;
         if (_hoverFadeOutView) _hoverFadeOutView.alphaValue = badgeAlpha;
+        if (_pinButton) {
+            _pinButton.alphaValue = pinAlpha;
+            if (!NSIsEmptyRect(pinTarget)) _pinButton.frame = pinTarget;
+        }
     }
 }
 
 - (void)setPalette:(BBThemePalette *)palette {
     _palette = palette;
     if (_closeButton) _closeButton.palette = palette;
+    if (_pinButton) _pinButton.palette = palette;
     [self updateAppearance];
 }
 
@@ -415,6 +568,7 @@ static NSString * const kBarBarGitHubURL = @"https://github.com/vince2wen/BarBar
     NSView *_modeSwitchWrap;
     BBActionButton *_listModeBtn;
     BBActionButton *_gridModeBtn;
+    BBActionButton *_panelPinBtn;
     BBActionButton *_manageBtn;
     BBActionButton *_permissionBtn;
     NSView *_starBar;
@@ -459,6 +613,7 @@ static NSString * const kBarBarGitHubURL = @"https://github.com/vince2wen/BarBar
     BOOL _animatingRemoval;
     BOOL _suppress;
     BOOL _managing;
+    BOOL _panelPinned;
     BOOL _expanding;
     BOOL _collapsing;
     BOOL _menuOpen;
@@ -535,6 +690,14 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _gridModeBtn.target = self;
     _gridModeBtn.action = @selector(selectGridModeFromPanel:);
     [_modeSwitchWrap addSubview:_gridModeBtn];
+
+    _panelPinBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
+    _panelPinBtn.bordered = NO;
+    _panelPinBtn.wantsLayer = YES;
+    _panelPinBtn.layer.cornerRadius = 7;
+    _panelPinBtn.target = self;
+    _panelPinBtn.action = @selector(togglePanelPin:);
+    [_drawer.content addSubview:_panelPinBtn];
 
     _manageBtn = [[BBActionButton alloc] initWithFrame:NSZeroRect];
     _manageBtn.bordered = NO;
@@ -680,12 +843,14 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 - (void)applyPanelTheme:(BBThemePalette *)palette {
     _drawer.surface.material = palette.material;
     _drawer.surface.appearance = [NSAppearance appearanceNamed:(palette.isDark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)];
-    _drawer.surface.layer.borderColor = palette.panelBorder.CGColor;
+    _drawer.surface.layer.borderColor = (_panelPinned ? palette.pinBorder : palette.panelBorder).CGColor;
     _drawer.darkShadow = palette.isDark;
     _tintView.layer.backgroundColor = palette.panelTint.CGColor;
     _heading.textColor = palette.headingText;
     _empty.textColor = palette.secondaryText;
     _toast.textColor = palette.toastText;
+    [self updatePanelPinAppearance:palette];
+    [BBPinnedWindowManager.sharedManager applyPalette:palette];
     _scBanner.layer.backgroundColor = palette.bannerBackground.CGColor;
     _scBanner.layer.borderColor = palette.bannerBorder.CGColor;
     _scBannerLabel.stringValue = BBStr(@"开启「屏幕录制」权限即可显示真实窗口画面", @"Enable Screen Recording for live window previews");
@@ -718,6 +883,28 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _starDismissBtn.imagePosition = NSImageOnly;
     _starDismissBtn.contentTintColor = palette.secondaryText;
     _starDismissBtn.toolTip = BBStr(@"不再显示", @"Dismiss");
+}
+
+- (void)updatePanelPinAppearance:(BBThemePalette *)palette {
+    if (!_panelPinBtn) return;
+    BBThemePalette *p = palette ?: [BBSettingsStore.sharedStore resolvedPalette];
+    NSString *sym = _panelPinned ? @"pin.fill" : @"pin";
+    NSString *tip = _panelPinned
+        ? BBStr(@"BarBar 已置顶锁定 · 点击恢复自动收起", @"BarBar Pinned · Click to Auto-Hide")
+        : BBStr(@"置顶固定 BarBar 面板（移出不收起）", @"Pin BarBar Open (Stay on Top)");
+    styleIconPillButton(_panelPinBtn, sym, tip,
+                        _panelPinned ? p.pinBackground : p.pillBackground,
+                        _panelPinned ? p.pinTint : p.secondaryText);
+    _panelPinBtn.layer.borderWidth = _panelPinned ? 1.0 : 0.0;
+    _panelPinBtn.layer.borderColor = _panelPinned ? p.pinBorder.CGColor : NSColor.clearColor.CGColor;
+    _drawer.surface.layer.borderColor = (_panelPinned ? p.pinBorder : p.panelBorder).CGColor;
+}
+
+- (void)togglePanelPin:(id)sender {
+    (void)sender;
+    _panelPinned = !_panelPinned;
+    _outside = 0;
+    [self updatePanelPinAppearance:[BBSettingsStore.sharedStore resolvedPalette]];
 }
 
 - (void)updateModeSwitchAppearance:(BBThemePalette *)palette {
@@ -795,6 +982,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     if (!app) return;
     pid_t pid = app.processIdentifier;
     BBRemoveTerminatedPID(pid);
+    [BBPinnedWindowManager.sharedManager unpinForTerminatedPID:pid];
     if (_cards.count > 0) {
         NSMutableArray<BBCard *> *kept = [NSMutableArray arrayWithCapacity:_cards.count];
         for (BBCard *c in _cards) {
@@ -838,6 +1026,13 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     manageItem.target = self;
     NSMenuItem *permItem = [menu addItemWithTitle:BBStr(@"权限引导…", @"Permissions…") action:@selector(openPermissionGuideFromMenu:) keyEquivalent:@""];
     permItem.target = self;
+
+    NSUInteger pinnedCount = [BBPinnedWindowManager.sharedManager pinnedCount];
+    if (pinnedCount > 0) {
+        NSString *unpinTitle = [NSString stringWithFormat:BBStr(@"取消全部窗口置顶（%lu）", @"Unpin All Windows (%lu)"), (unsigned long)pinnedCount];
+        NSMenuItem *unpinAllItem = [menu addItemWithTitle:unpinTitle action:@selector(unpinAllWindowsFromMenu:) keyEquivalent:@""];
+        unpinAllItem.target = self;
+    }
 
     [menu addItem:NSMenuItem.separatorItem];
 
@@ -1193,8 +1388,17 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
 - (void)openPermissionGuideFromMenu:(id)sender {
     (void)sender;
+    _panelPinned = NO;
     [self hideImmediate];
     [BBPermissionGuide.sharedGuide showWithFocus:BBPermissionFocusAll autoOpenSettings:NO];
+}
+
+- (void)unpinAllWindowsFromMenu:(id)sender {
+    (void)sender;
+    [BBPinnedWindowManager.sharedManager unpinAll];
+    if (_panel.visible && !_managing) {
+        [self renderCards:_cards ?: @[] message:_empty.stringValue];
+    }
 }
 
 - (void)openAccessibilityGuide:(id)sender {
@@ -1410,8 +1614,9 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     for (NSView *v in _rows.subviews) {
         if ([v isKindOfClass:[BBInteractiveRow class]]) {
             [v updateTrackingAreas];
-            BBCloseButton *cb = ((BBInteractiveRow *)v).closeButton;
-            if (cb) [cb updateTrackingAreas];
+            BBInteractiveRow *r = (BBInteractiveRow *)v;
+            if (r.closeButton) [r.closeButton updateTrackingAreas];
+            if (r.pinButton) [r.pinButton updateTrackingAreas];
         }
     }
     [self syncHoveredRowForScreenPoint:NSEvent.mouseLocation animated:NO];
@@ -1435,6 +1640,14 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
                 hitClose = NSPointInRect(closePt, row.closeButton.bounds);
             }
             [row.closeButton setHoveredState:hitClose];
+        }
+        if (row.pinButton) {
+            BOOL hitPin = NO;
+            if (hitRow && row.pinButton.alphaValue > 0.05) {
+                NSPoint pinPt = [row.pinButton convertPoint:winPt fromView:nil];
+                hitPin = NSPointInRect(pinPt, row.pinButton.bounds);
+            }
+            [row.pinButton setHoveredState:hitPin];
         }
     }
 }
@@ -1629,7 +1842,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
             return;
         }
 
-        if (hot && hot != _screen && !_managing) {
+        if (hot && hot != _screen && !_managing && !_panelPinned) {
             [self show:hot managing:NO animated:YES];
             return;
         }
@@ -1651,7 +1864,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
                                           NSMinY(_targetFrame) - 6.0,
                                           NSWidth(_targetFrame) + 12.0,
                                           MAX(NSHeight(_targetFrame) + 12.0, bridgeTop - NSMinY(_targetFrame) + 6.0));
-        BOOL inside = (hot == _screen) || NSPointInRect(p, panelKeepZone);
+        BOOL inside = _panelPinned || (hot == _screen) || NSPointInRect(p, panelKeepZone);
         if (inside) {
             if (_collapsing) [self cancelCollapseAndRestore];
             _outside = 0;
@@ -1901,6 +2114,29 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     _gridModeBtn.frame = NSMakeRect(33, 2, 29, 20);
     _heading.frame = NSMakeRect(16, h - 32, MAX(80.0, switchX - 24.0), 20);
     _manageBtn.frame = NSMakeRect(w - 84, h - 34, 70, 24);
+    _panelPinBtn.frame = NSMakeRect(w - 114, h - 34, 24, 24);
+}
+
+- (void)addPinButtonToRow:(BBInteractiveRow *)row
+                idleFrame:(NSRect)idleFrame
+               hoverFrame:(NSRect)hoverFrame
+            overThumbnail:(BOOL)overThumbnail {
+    if (!row.card.window || row.card.windowID == 0) return;
+    BOOL isPinned = [BBPinnedWindowManager.sharedManager isWindowIDPinned:row.card.windowID];
+    BBPinButton *button = [[BBPinButton alloc] initWithFrame:idleFrame];
+    button.palette = row.palette;
+    button.overThumbnail = overThumbnail;
+    button.pinned = isPinned;
+    button.target = self;
+    button.action = @selector(togglePinCard:);
+    button.toolTip = isPinned
+        ? BBStr(@"已置顶浮窗 · 点击取消置顶", @"Pinned on Top · Click to Unpin")
+        : BBStr(@"置顶此窗口画面到桌面最上层", @"Pin Live Window Floating on Top");
+    button.alphaValue = isPinned ? 1.0 : 0.0;
+    [row addSubview:button];
+    row.pinButton = button;
+    row.pinIdleFrame = idleFrame;
+    row.pinHoverFrame = hoverFrame;
 }
 
 - (void)addCloseButtonToRow:(BBInteractiveRow *)row frame:(NSRect)frame overThumbnail:(BOOL)overThumbnail {
@@ -1943,7 +2179,9 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     CGFloat bottomPad = 10;
 
     _modeSwitchWrap.hidden = NO;
+    _panelPinBtn.hidden = NO;
     [self updateModeSwitchAppearance:palette];
+    [self updatePanelPinAppearance:palette];
 
     _heading.stringValue = cards.count > 0
         ? [NSString stringWithFormat:BBStr(@"切换  ·  %lu", @"Switcher  ·  %lu"), (unsigned long)cards.count]
@@ -2155,6 +2393,12 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
         }
 
         [self addCloseButtonToRow:row frame:NSMakeRect(13, 13, 20, 20) overThumbnail:YES];
+        CGFloat activePillW = [settings isChinese] ? 32.0 : 42.0;
+        CGFloat pinX = c.isActive
+            ? (NSMaxX(previewFrame) - activePillW - 6.0 - 5.0 - 20.0)
+            : (NSMaxX(previewFrame) - 6.0 - 20.0);
+        NSRect gridPinFrame = NSMakeRect(pinX, 11.0, 20.0, 20.0);
+        [self addPinButtonToRow:row idleFrame:gridPinFrame hoverFrame:gridPinFrame overThumbnail:YES];
     } else {
         // List Mode
         CGFloat iconSz = MIN(34.0, MAX(22.0, round(24.0 + (primaryFont - 13.0) * 0.9)));
@@ -2168,7 +2412,8 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
 
         CGFloat textX = 10 + iconSz + 9;
         CGFloat pillW = [settings isChinese] ? 34.0 : 44.0;
-        CGFloat rightReserve = c.isActive ? (pillW + 8.0) : 26.0;
+        BOOL isPinned = [BBPinnedWindowManager.sharedManager isWindowIDPinned:c.windowID];
+        CGFloat rightReserve = c.isActive ? (pillW + (isPinned ? 34.0 : 12.0)) : (isPinned ? 34.0 : 28.0);
         CGFloat textW = row.bounds.size.width - textX - 10 - rightReserve;
         BOOL hasSub = c.caption.length > 0;
         CGFloat blockH = hasSub ? (pLineH + sLineH + 1) : pLineH;
@@ -2200,8 +2445,15 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
             if (c.window) row.hoverFadeOutView = pill;
         }
 
-        NSRect closeFrame = NSMakeRect(row.bounds.size.width - 30, round((row.bounds.size.height - 20) / 2), 20, 20);
+        CGFloat btnY = round((row.bounds.size.height - 20.0) / 2.0);
+        NSRect closeFrame = NSMakeRect(row.bounds.size.width - 30.0, btnY, 20.0, 20.0);
         [self addCloseButtonToRow:row frame:closeFrame overThumbnail:NO];
+        CGFloat idlePinX = c.isActive ? (row.bounds.size.width - pillW - 10.0 - 6.0 - 20.0) : (row.bounds.size.width - 30.0);
+        CGFloat hoverPinX = row.bounds.size.width - 56.0;
+        [self addPinButtonToRow:row
+                      idleFrame:NSMakeRect(idlePinX, btnY, 20.0, 20.0)
+                     hoverFrame:NSMakeRect(hoverPinX, btnY, 20.0, 20.0)
+                  overThumbnail:NO];
     }
     return row;
 }
@@ -2485,6 +2737,7 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     [self layoutPanelWithWidth:w height:h];
 
     _modeSwitchWrap.hidden = YES;
+    _panelPinBtn.hidden = YES;
     _scBanner.hidden = YES;
     _starBar.hidden = YES;
     _heading.stringValue = BBStr(@"管理 App", @"Manage Apps");
@@ -2562,6 +2815,37 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
     [self renderManageView];
 }
 
+- (void)togglePinCard:(BBInteractiveRow *)row {
+    BBCard *card = row.card;
+    if (!card) return;
+    _outside = 0;
+    BBThemePalette *palette = [BBSettingsStore.sharedStore resolvedPalette];
+    __weak App *weakSelf = self;
+    BBPinToggleResult res = [BBPinnedWindowManager.sharedManager togglePinForCard:card
+                                                                          palette:palette
+                                                                           screen:_screen
+                                                                         onChange:^{
+        App *strongSelf = weakSelf;
+        if (strongSelf && strongSelf->_panel.visible && !strongSelf->_managing && !strongSelf->_draggingRow) {
+            [strongSelf renderCards:strongSelf->_cards ?: @[] message:strongSelf->_empty.stringValue];
+        }
+    }];
+    if (res == BBPinToggleResultNeedsPermission) {
+        _toast.stringValue = BBStr(@"请先开启「屏幕录制」权限以使用实时置顶浮窗", @"Enable Screen Recording to pin live floating windows");
+        _toastUntil = now() + 2.4;
+        [self renderCards:_cards ?: @[] message:_empty.stringValue];
+        [BBPermissionGuide.sharedGuide showWithFocus:BBPermissionFocusScreenRecording autoOpenSettings:NO];
+    } else if (res == BBPinToggleResultLimitReached) {
+        _toast.stringValue = BBStr(@"最多同时置顶 4 个窗口，请先取消其中一个", @"Up to 4 pinned windows at once — unpin one first");
+        _toastUntil = now() + 2.2;
+        [self renderCards:_cards ?: @[] message:_empty.stringValue];
+    } else if (res == BBPinToggleResultUnavailable) {
+        _toast.stringValue = BBStr(@"该应用当前没有可置顶的窗口", @"No active window available to pin");
+        _toastUntil = now() + 1.8;
+        [self renderCards:_cards ?: @[] message:_empty.stringValue];
+    }
+}
+
 - (void)closeCard:(BBInteractiveRow *)row {
     BBCard *card = row.card;
     if (!card.window) return;
@@ -2603,7 +2887,11 @@ static NSTimeInterval now(void) { return NSProcessInfo.processInfo.systemUptime;
                     for (BBCard *c in self->_cards) {
                         c.isActive = (c == card);
                     }
-                    [self hideImmediate];
+                    if (self->_panelPinned) {
+                        [self renderCards:self->_cards ?: @[] message:self->_empty.stringValue];
+                    } else {
+                        [self hideImmediate];
+                    }
                 } else {
                     self->_toast.stringValue = BBStr(@"暂时无法打开或切换，已刷新列表", @"Couldn't open or switch — list refreshed");
                     self->_toastUntil = now() + 1.8;
